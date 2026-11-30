@@ -847,9 +847,9 @@ function halfMonth(d){
 }
 function payPeriods(){ const out=[]; let d=new Date(); for(let i=0;i<24;i++){ const p=halfMonth(d); out.push(p); d=new Date(p.from-1); } return out; }
 const dms=t=>t?.toMillis?.()??null;
-// A duty counts in a pay period when it's in it, or it's from an earlier period and wasn't paid by then
-// (not paid yet, or paid during this period: it stays in the pay it was paid with)
-const inPayPeriod=(d,p)=>{ const t=dms(d.inAt)??Date.now(), paid=dms(d.paidAt); return (t>=p.from && t<p.to) || (t<p.from && (!d.paidAt || (paid!=null && paid>=p.from))); };
+// A duty counts in a pay period when it's in it, or it's from an earlier period and not paid yet
+// (once paid it shows only in its own period)
+const inPayPeriod=(d,p)=>{ const t=dms(d.inAt)??Date.now(); return (t>=p.from && t<p.to) || (t<p.from && !d.paidAt); };
 const sameDate=(a,b)=>a!=null&&b!=null&&new Date(a).toDateString()===new Date(b).toDateString();
 const hmOf=t=>t==null?"":new Date(t).toLocaleTimeString("en-PH",{hour:"numeric",minute:"2-digit"});
 function renderAttendance(){
