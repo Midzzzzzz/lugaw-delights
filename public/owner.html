@@ -1036,7 +1036,13 @@ $("#view").addEventListener("click",async e=>{
     else if(d.attNewcard){ const c=crew.find(x=>x.id===d.attNewcard);
       if(c && confirm(`Make a new QR card for ${c.name}? The old card stops working.`)){ const code=newCode(); await updateDoc(doc(db,"crew",c.id),{code}); printCards([{...c,code}]); } }
     else if(d.attRemove){ const c=crew.find(x=>x.id===d.attRemove);
-      if(c && confirm(`Remove ${c.name}? Their card stops working. Their past duties stay in the pay list.`)) await deleteDoc(doc(db,"crew",c.id)); }
+      if(c && confirm(`Remove ${c.name}? Their card stops working and all their duties are deleted, also the ones not paid yet. Salary already taken from Savings stays there.`)){
+        // every duty of theirs (not only the last year's) and their part payments, then the staff member
+        const ds=(await getDocs(query(collection(db,"attendance"),where("crewId","==",c.id)))).docs.map(x=>doc(db,"attendance",x.id));
+        const ps=(await getDocs(query(collection(db,"staffPays"),where("crewId","==",c.id)))).docs.map(x=>doc(db,"staffPays",x.id));
+        const refs=[...ds,...ps];
+        for(let i=0;i<refs.length;i+=400){ const bt=writeBatch(db); refs.slice(i,i+400).forEach(r=>bt.delete(r)); await bt.commit(); }
+        await deleteDoc(doc(db,"crew",c.id)); if(attStaff===c.id) attStaff=""; } }
     else if(d.attPay){ const p=payPeriods().find(x=>x.key===attPeriod);
       const list=duties.filter(x=>x.crewId===d.attPay && !x.paidAt && inPayPeriod(x,p)); // also unpaid ones carried over
       const parts=staffPays.filter(x=>x.crewId===d.attPay), before=parts.reduce((t,x)=>t+x.amount,0), full=list.reduce((t,x)=>t+(x.rate||0),0), sum=Math.max(0,full-before);
