@@ -913,9 +913,7 @@ function renderAttendance(){
         <label class="f" for="du-in">Time in<input type="time" id="du-in" value="05:00"></label>
         <label class="f" for="du-out">Time out <small class="muted">(optional)</small><input type="time" id="du-out" value="17:00"></label>
         <label class="f" for="du-rate">Pay (₱) <small class="muted">(blank: their pay)</small><input type="number" id="du-rate" inputmode="numeric" min="0" step="1" style="width:120px"></label>
-        <button class="btn" type="submit">Record duty</button></div>
-      <div class="btnrow" style="font-size:.9rem;align-items:center"><span class="muted">Days off (skipped when recording several days):</span>
-        ${["Sun","Mon","Tue","Wed","Thu","Fri","Sat"].map((d,i)=>`<label style="display:inline-flex;gap:4px;align-items:center"><input type="checkbox" name="du-off" value="${i}">${d}</label>`).join("")}</div></form>`:""}
+        <button class="btn" type="submit">Record duty</button></div></form>`:""}
     <h3 style="margin:14px 0 6px">Duties in ${esc(p.label)}${attStaff?` · ${esc(staffOpts.find(o=>o.id===attStaff)?.name||"")}`:""}</h3>
     <div class="tablewrap"><table class="orders"><thead><tr><th>Date</th><th>Staff</th><th>Time in</th><th>Time out</th><th class="n">Hours</th><th class="n">Pay</th><th></th></tr></thead><tbody>
     ${inP.map(d=>{ const a=dms(d.inAt), b=dms(d.outAt);
@@ -980,7 +978,7 @@ $("#view").addEventListener("submit",async e=>{
     if(!date||!tin){ attMsg="Pick the date and the time in."; return render(true); }
     const rate=rv===""?c.rate:Math.floor(Number(rv));
     if(!(rate>=0&&rate<100000)){ attMsg="Type the pay in pesos."; return render(true); }
-    const to=$("#du-to").value, off=[...f.querySelectorAll('[name="du-off"]:checked')].map(x=>+x.value);
+    const to=$("#du-to").value, off=[]; // (no days off to skip: every day in the range)
     // one duty per day: time out before time in means past midnight (the next day)
     const dutyOn=day=>{ const a=new Date(day+"T"+tin); let b=tout?new Date(day+"T"+tout):null; if(b && b<=a) b=new Date(+b+86400000); return {a,b}; };
     const rec=({a,b})=>({crewId:c.id,name:c.name,rate,inAt:Timestamp.fromDate(a),outAt:b?Timestamp.fromDate(b):null,
