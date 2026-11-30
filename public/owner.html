@@ -743,8 +743,7 @@ function renderSavings(){
   const mName=m=>new Date(m+"-01T00:00").toLocaleDateString("en-PH",{month:"long",year:"numeric"});
   $("#view").innerHTML=`${ledgerErr?`<div class="flag" style="margin-top:12px">${esc(ledgerErr)}</div>`:""}
   <div class="stats" style="margin-top:12px">
-    <div class="stat"><b>${peso(saved-spent)}</b><span>Savings balance</span>${(()=>{ const w=savingsWhere();
-      return `<small class="muted" style="display:block;margin-top:4px;font-size:.8rem;line-height:1.35">Cash ${peso(w.cash)} · GCash ${peso(w.gcash)} · Foodpanda / Grab ${peso(w.platform)}</small>`; })()}</div>
+    <div class="stat"><b>${peso(saved-spent)}</b><span>Savings balance</span></div>
     <div class="stat"><b>${peso(saved)}</b><span>Total saved</span></div>
     <div class="stat"><b>${peso(spent)}</b><span>Total spent</span></div>
   </div>
