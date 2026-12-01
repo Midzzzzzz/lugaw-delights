@@ -20,6 +20,8 @@ const off = (by, over = {}) => ({ ids: ["arroz-caldo"], updatedAt: serverTimesta
 await t("seller switches an item to sold out", () => assertSucceeds(setDoc(doc(as("s1"), "settings/menuOff"), off("s1"))));
 await t("seller switches it back (empty list)", () => assertSucceeds(setDoc(doc(as("s1"), "settings/menuOff"), off("s1", { ids: [] }))));
 await t("seller switches an ingredient to out", () => assertSucceeds(setDoc(doc(as("s1"), "settings/menuOff"), off("s1", { ids: [], ingredients: ["egg"] }))));
+await t("seller switches a category to out", () => assertSucceeds(setDoc(doc(as("s1"), "settings/menuOff"), off("s1", { ids: [], ingredients: [], cats: ["dumplings"] }))));
+await t("categories not a list refused", () => assertFails(setDoc(doc(as("s1"), "settings/menuOff"), off("s1", { ids: [], cats: "dumplings" }))));
 await t("ingredients not a list refused", () => assertFails(setDoc(doc(as("s1"), "settings/menuOff"), off("s1", { ids: [], ingredients: "egg" }))));
 await t("in someone else's name refused", () => assertFails(setDoc(doc(as("s1"), "settings/menuOff"), off("s2"))));
 await t("extra field refused", () => assertFails(setDoc(doc(as("s1"), "settings/menuOff"), off("s1", { note: "x" }))));

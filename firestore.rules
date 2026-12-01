@@ -100,10 +100,12 @@ service cloud.firestore {
           && request.resource.data.updatedAt == request.time
           // at most once every 2 seconds, so screens can't overwrite each other in a loop
           && (resource == null || !('updatedAt' in resource.data) || request.time > resource.data.updatedAt + duration.value(2, 's')))
-        // Ingredients a seller switched to Out (seller.html → Out of stock): every menu item using one
-        // is sold out until it's switched back (ids: items switched off one by one, from before)
+        // Categories and ingredients a seller switched to Out (seller.html → Out of stock): every menu
+        // item in such a category or using such an ingredient is sold out until it's switched back
+        // (ids: items switched off one by one, from before)
         || (isSeller() && id == 'menuOff'
-          && request.resource.data.keys().hasOnly(['ids', 'ingredients', 'updatedAt', 'by', 'byName'])
+          && request.resource.data.keys().hasOnly(['ids', 'ingredients', 'cats', 'updatedAt', 'by', 'byName'])
+          && (!('cats' in request.resource.data) || (request.resource.data.cats is list && request.resource.data.cats.size() <= 100))
           && request.resource.data.ids is list && request.resource.data.ids.size() <= 300
           && (!('ingredients' in request.resource.data) || (request.resource.data.ingredients is list && request.resource.data.ingredients.size() <= 300))
           && request.resource.data.updatedAt == request.time

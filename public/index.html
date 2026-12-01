@@ -324,8 +324,8 @@ if(isConfigured){
   }, ()=>{});
   // items a seller switched to Sold out by hand: the ones using an ingredient switched to Out (or switched off one by one)
   function handOffNow(){
-    const ing=new Set(offDoc?.ingredients||[]);
-    handOff=[...(offDoc?.ids||[]),...Object.keys(ITEMS).filter(id=>Object.keys(ITEMS[id].recipe||{}).some(g=>ing.has(g)))];
+    const ing=new Set(offDoc?.ingredients||[]), cats=new Set(offDoc?.cats||[]);
+    handOff=[...(offDoc?.ids||[]),...Object.keys(ITEMS).filter(id=>cats.has(ITEMS[id].cat) || Object.keys(ITEMS[id].recipe||{}).some(g=>ing.has(g)))];
     soldOut=new Set([...autoSold,...handOff]);
   }
   onSnapshot(doc(db,"settings","menuOff"), s=>{
