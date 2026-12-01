@@ -92,7 +92,7 @@
 import { onAuthStateChanged, signInWithEmailAndPassword, createUserWithEmailAndPassword, signOut } from "./fb/auth.js";
 import { doc, getDoc, setDoc, updateDoc, onSnapshot, collection, query, where, orderBy, limit, serverTimestamp, writeBatch } from "./fb/firestore.js";
 import { soldOutFrom, orderType, peso, uses, ITEMS } from "./common.js";
-import { auth, db, isConfigured, applyMenu, ingredientsLeft, trackerCount, belowStandard, esc, itemsHTML, phoneKey, friendlyError, setupNotice, enableSound, chime } from "./common.js";
+import { auth, db, isConfigured, applyMenu, ingredientsLeft, zeroOut, trackerCount, belowStandard, esc, itemsHTML, phoneKey, friendlyError, setupNotice, enableSound, chime } from "./common.js";
 import { notify, setupAlerts, orderSummary, inApp } from "./common.js";
 
 const $=s=>document.querySelector(s);
@@ -231,10 +231,12 @@ function renderPre(){
 let inv=null, ingredients=[], invOrders=[], stopInvOrders=null, invSince=null, refillDraft={got:{},buy:{}}, refillMsg="", refillAsked=null;
 const ingName=g=>ingredients.find(x=>x.id===g)?.name||g, ingUnit=g=>ingredients.find(x=>x.id===g)?.unit||"", ingPrice=g=>ingredients.find(x=>x.id===g)?.price;
 const qty=n=>String(Math.round(n*100)/100);
-const onHand=()=>ingredientsLeft(trackerCount(inv),invOrders)||{};
+let outIngs=[]; // ingredients a seller switched to Out: 0 on hand (so they're on the refill list)
+const onHand=()=>zeroOut(ingredientsLeft(trackerCount(inv),invOrders),outIngs)||{};
 function watchRefill(){
   const a=onSnapshot(doc(db,"settings","ingredients"), s=>{ ingredients=s.exists()?s.data().list||[]:[]; renderRefill(); }, ()=>{});
   const m=onSnapshot(doc(db,"settings","menu"), s=>{ if(s.exists()){ applyMenu(s.data().sections); renderRefill(); } }, ()=>{});
+  const o=onSnapshot(doc(db,"settings","menuOff"), s=>{ outIngs=s.exists()?s.data().ingredients||[]:[]; renderRefill(); }, ()=>{});
   const b=onSnapshot(doc(db,"settings","inventory"), s=>{
     inv=s.exists()?s.data({serverTimestamps:"estimate"}):null;
     const asked=inv?.refillDue?(inv.refillAskedAt?.toMillis?.()||1):0;
@@ -246,7 +248,7 @@ function watchRefill(){
         q=>{ invOrders=q.docs.map(d=>d.data()); renderRefill(); }, ()=>{}); }
     refillMsg=""; renderRefill();
   }, e=>{ refillMsg="Couldn't load the stock: "+friendlyError(e)+" If the owner just updated the app, the new security rules may not be published yet."; renderRefill(); });
-  return ()=>{ a(); m(); b(); stopInvOrders?.(); stopInvOrders=null; invSince=null; };
+  return ()=>{ a(); m(); o(); b(); stopInvOrders?.(); stopInvOrders=null; invSince=null; };
 }
 // ---------- Tabs: To cook | Refill | Pre-orders ----------
 let kTab=(()=>{ try{ const t=localStorage.getItem("ld_ktab"); return ["refill","pre"].includes(t)?t:"cook"; }catch(_){ return "cook"; } })();

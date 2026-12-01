@@ -183,7 +183,7 @@ import { receiptBytes, openDrawerBytes, toBase64, shiftBytes, refillBytes } from
 import { prepMinutes, orderType, PLATFORMS, salesRows, isPreorder, preorderWhen, preorderReleaseAt, PREORDER_PAY_MINUTES, preorderItems, paymentSent, paymentRejected, saleAt, ymdOf } from "./common.js";
 import { shiftSummary } from "./common.js";
 import { notify, setupAlerts, orderSummary, inApp, ring, stopRing } from "./common.js";
-import { auth, db, isConfigured, SHOP, MENU, ITEMS, applyMenu, trackerCount, belowStandard, ingredientsLeft, servingsLeft, soldOutFrom, shortItem, MAX_LINES, MAX_QTY, peso, esc, STATUS, ACTIVE, statusLabel, calcTotals, mergedLines, shopAmount, boxRow, orderCode, fmtTime, isToday, todayKey, mapsLink, priceCheck, itemsHTML, CANCEL_REASONS, phoneKey, telLink, loadProofs, proofsHTML, payShotButton, hasPayout, payoutText, friendlyError, setupNotice, enableSound, chime } from "./common.js";
+import { auth, db, isConfigured, SHOP, MENU, ITEMS, applyMenu, trackerCount, belowStandard, ingredientsLeft, zeroOut, servingsLeft, soldOutFrom, shortItem, MAX_LINES, MAX_QTY, peso, esc, STATUS, ACTIVE, statusLabel, calcTotals, mergedLines, shopAmount, boxRow, orderCode, fmtTime, isToday, todayKey, mapsLink, priceCheck, itemsHTML, CANCEL_REASONS, phoneKey, telLink, loadProofs, proofsHTML, payShotButton, hasPayout, payoutText, friendlyError, setupNotice, enableSound, chime } from "./common.js";
 
 const $=s=>document.querySelector(s);
 // A device set up for the kitchen (kitchen.html remembers it) opens the kitchen page instead
@@ -333,7 +333,7 @@ function start(){
   subs.push(onSnapshot(doc(db,"settings","ingredients"), s=>{ ingredients=s.exists()?s.data().list||[]:[]; renderMenuOff(); }, ()=>{}));
   // Menu changes the owner saves (recipes, prices) count right away, without a refresh
   subs.push(onSnapshot(doc(db,"settings","receipt"), s=>{ receiptSet=s.exists()?s.data():{}; }, ()=>{}));
-  subs.push(onSnapshot(doc(db,"settings","menuOff"), s=>{ menuOff=new Set(s.exists()?s.data().ids||[]:[]); outIng=new Set(s.exists()?s.data().ingredients||[]:[]); outCat=new Set(s.exists()?s.data().cats||[]:[]); renderMenuOff(); if(!$("#dinePanel").hidden) renderDine(); }, ()=>{}));
+  subs.push(onSnapshot(doc(db,"settings","menuOff"), s=>{ menuOff=new Set(s.exists()?s.data().ids||[]:[]); outIng=new Set(s.exists()?s.data().ingredients||[]:[]); outCat=new Set(s.exists()?s.data().cats||[]:[]); updateStock(); renderMenuOff(); if(!$("#dinePanel").hidden) renderDine(); }, ()=>{}));
   subs.push(onSnapshot(doc(db,"settings","menu"), s=>{ if(s.exists()){ applyMenu(s.data().sections); updateStock(); if(!$("#dinePanel").hidden) renderDine(); } }, ()=>{}));
   // The sold-out list as last published (by this or another seller, or the owner)
   // What's published now: read once, so a page that just opened doesn't save the same thing again
@@ -491,7 +491,7 @@ const stockLeft=id=>isOff(id)?0:servingsLeft(id,leftNow,dinePack()==="box"); // 
 let publishedSoldOut=null, publishTimer=null, lastPublishAt=0;
 function updateStock(){
   const m=new Map(); [...countOrders,...orders].forEach(o=>m.set(o.id,o)); // newest copy of each order wins
-  leftNow=ingredientsLeft(stockCount,[...m.values()]);
+  leftNow=zeroOut(ingredientsLeft(stockCount,[...m.values()]),[...outIng]); // switched to Out: 0 on hand
   schedulePublish();
 }
 function schedulePublish(){
@@ -548,7 +548,7 @@ $("#menuOffPanel").addEventListener("click",async e=>{
   // (items switched off one by one before are cleared: categories and ingredients only now)
   try{ await setDoc(doc(db,"settings","menuOff"),{ids:[],ingredients:[...ing].sort(),cats:[...cats].sort(),updatedAt:serverTimestamp(),by:me.uid,byName:myName}); outIng=ing; outCat=cats; menuOff=new Set(); }
   catch(x){ alert("Couldn't save: "+friendlyError(x)); }
-  finally{ menuOffBusy=false; renderMenuOff(); if(!$("#dinePanel").hidden) renderDine(); }
+  finally{ menuOffBusy=false; updateStock(); renderMenuOff(); if(!$("#dinePanel").hidden) renderDine(); }
 });
 function renderDine(){
   $("#dineCats").innerHTML=[["all","All"],...MENU.map(c=>[c.id,c.name.replace(" Series","")])]

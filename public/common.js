@@ -142,6 +142,11 @@ export function ingredientsLeft(count, orders) {
   });
   return left;
 }
+// Ingredients a seller switched to Out (settings/menuOff.ingredients) count as 0 on hand
+export function zeroOut(left, out) {
+  if (!left || !out || !out.length) return left;
+  const l = { ...left }; out.forEach(g => { if (g in l) l[g] = 0; }); return l;
+}
 // Stock tracker (settings/inventory): par = the standard stock the owner set, base = what was on
 // hand at the last refill (since). As a "count" for ingredientsLeft: base minus orders since then.
 export const trackerCount = inv => inv && inv.base && inv.since ? { items: inv.base, since: inv.since, closedAt: null } : null;
