@@ -100,10 +100,12 @@ service cloud.firestore {
           && request.resource.data.updatedAt == request.time
           // at most once every 2 seconds, so screens can't overwrite each other in a loop
           && (resource == null || !('updatedAt' in resource.data) || request.time > resource.data.updatedAt + duration.value(2, 's')))
-        // Menu items a seller switched to Sold out by hand (seller.html → Menu), until switched back
+        // Ingredients a seller switched to Out (seller.html → Out of stock): every menu item using one
+        // is sold out until it's switched back (ids: items switched off one by one, from before)
         || (isSeller() && id == 'menuOff'
-          && request.resource.data.keys().hasOnly(['ids', 'updatedAt', 'by', 'byName'])
+          && request.resource.data.keys().hasOnly(['ids', 'ingredients', 'updatedAt', 'by', 'byName'])
           && request.resource.data.ids is list && request.resource.data.ids.size() <= 300
+          && (!('ingredients' in request.resource.data) || (request.resource.data.ingredients is list && request.resource.data.ingredients.size() <= 300))
           && request.resource.data.updatedAt == request.time
           && request.resource.data.by == uid() && str(request.resource.data.byName, 80))
         // Stock tracker (settings/inventory): the owner sets each ingredient's standard stock
