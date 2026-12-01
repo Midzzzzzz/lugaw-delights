@@ -180,7 +180,7 @@ $("#menu").innerHTML = SECTIONS.map(c => `
     <div class="ctl" data-id="${id}"></div></div>`}).join("")}</section>`).join("");
 
 // Items sold out because an ingredient ran out (settings/stock, kept up to date by the shop)
-let soldOut=new Set(), removed=new Set(), stockLeftNow=null; // stockLeftNow: what's left of each counted ingredient
+let soldOut=new Set(), removed=new Set(), stockLeftNow=null, autoSold=[], handOff=[]; // soldOut: from the stock count (autoSold) + switched off by a seller (handOff) // stockLeftNow: what's left of each counted ingredient
 // Whether the cart (plus one more of an item) can still be made; returns a message or ""
 function stockProblem(extra){
   const lines=Object.entries(cart).map(([id,qty])=>({id,qty})); if(extra) lines.push(extra);
@@ -317,8 +317,13 @@ if(isConfigured){
     MENU.forEach(c=>c.items.forEach(([id])=>renderCtl(id))); renderCart();
   }, ()=>{});
   onSnapshot(doc(db,"settings","stock"), s=>{
-    soldOut=new Set(s.exists()?s.data().soldOut||[]:[]);
+    autoSold=s.exists()?s.data().soldOut||[]:[]; soldOut=new Set([...autoSold,...handOff]);
     const l=s.exists()?s.data().left:null; stockLeftNow=l&&Object.keys(l).length?l:null;
+    MENU.forEach(c=>c.items.forEach(([id])=>renderCtl(id))); renderCart();
+  }, ()=>{});
+  // items a seller switched to Sold out by hand
+  onSnapshot(doc(db,"settings","menuOff"), s=>{
+    handOff=s.exists()?s.data().ids||[]:[]; soldOut=new Set([...autoSold,...handOff]);
     MENU.forEach(c=>c.items.forEach(([id])=>renderCtl(id))); renderCart();
   }, ()=>{});
   // The QR customers pay to: the one the owner uploaded (Shop settings), else the built-in pay-qr.jpg

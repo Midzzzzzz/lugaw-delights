@@ -114,11 +114,13 @@
       <div class="btnrow">
         <button class="btn small" id="dineBtn">+ Order</button>
         <button class="btn small" id="soundBtn">Turn on order alerts</button>
+        <button class="btn ghost small" id="menuOffBtn">Menu: sold out</button>
         <button class="btn ghost small" id="printerBtn" hidden>Printer</button>
         <button class="btn ghost small" id="drawerBtn" hidden>Open drawer</button>
       </div>
     </div>
     <div class="card" id="printerPanel" hidden style="margin-top:12px"></div>
+    <div class="card" id="menuOffPanel" hidden style="margin-top:12px"></div>
     <div class="card" id="shiftCard" style="margin-top:12px"></div>
     <div class="card" id="dinePanel" hidden style="margin-top:12px">
       <div class="dine-head"><h2 style="color:var(--brand)" id="dineTitle">New order</h2>
@@ -186,6 +188,7 @@ import { auth, db, isConfigured, SHOP, MENU, ITEMS, applyMenu, trackerCount, bel
 const $=s=>document.querySelector(s);
 // A device set up for the kitchen (kitchen.html remembers it) opens the kitchen page instead
 try{ if(localStorage.getItem("lugaw-device")==="kitchen") location.replace("kitchen.html"); }catch(_){}
+let menuOff=new Set(), menuOffBusy=false; // menu items switched to Sold out by hand (settings/menuOff)
 let crew=[], duties=[], scanStream=null, scanTimer=null, scanBusy=false, lastScan={code:"",at:0}, scanIdle=0, againFor=null; // staff attendance
 let subs=[], lists={}, orders=[], riders=[], contacts={}, asked=new Set(), tab="delivery", known=null;
 let me=null, myName="", myProfile=null, watchSeller=null, registering=false;
@@ -328,6 +331,7 @@ function start(){
   subs.push(onSnapshot(doc(db,"settings","ingredients"), s=>{ ingredients=s.exists()?s.data().list||[]:[]; }, ()=>{}));
   // Menu changes the owner saves (recipes, prices) count right away, without a refresh
   subs.push(onSnapshot(doc(db,"settings","receipt"), s=>{ receiptSet=s.exists()?s.data():{}; }, ()=>{}));
+  subs.push(onSnapshot(doc(db,"settings","menuOff"), s=>{ menuOff=new Set(s.exists()?s.data().ids||[]:[]); renderMenuOff(); if(!$("#dinePanel").hidden) renderDine(); }, ()=>{}));
   subs.push(onSnapshot(doc(db,"settings","menu"), s=>{ if(s.exists()){ applyMenu(s.data().sections); updateStock(); if(!$("#dinePanel").hidden) renderDine(); } }, ()=>{}));
   // The sold-out list as last published (by this or another seller, or the owner)
   // What's published now: read once, so a page that just opened doesn't save the same thing again
@@ -477,7 +481,7 @@ function printRefillPage(rows){
   return true;
 }
 // counted with its take-out box when the seller has "Box" picked for this round
-const stockLeft=id=>servingsLeft(id,leftNow,dinePack()==="box");
+const stockLeft=id=>menuOff.has(id)?0:servingsLeft(id,leftNow,dinePack()==="box"); // switched to Sold out by hand: none left
 // Work out what's left and publish it for the customer page: the sold-out items, and how much
 // of each ingredient is left (so customers can't order more than that). Only written on a change.
 // Only this screen's own changes are saved (never in reply to another screen's version, which
@@ -507,11 +511,33 @@ function stockProblem(extra){
   const lines=dineItems().map(it=>({id:it.id,qty:it.qty,...(it.pack?{pack:it.pack}:{})}));
   if(addingTo) editLines.forEach((it,i)=>{ const more=it.qty-(addingTo.items[i]?.qty||0); if(more>0) lines.push({id:it.id,qty:more,pack:it.pack}); });
   if(extra) lines.push("pack" in extra ? extra : {...extra,...pack});
+  const off=lines.find(l=>menuOff.has(l.id)); if(off) return `${ITEMS[off.id]?.name||"That item"} is sold out.`;
   const id=shortItem(lines,leftNow,"Dine-in"); if(!id) return "";
   const n=stockLeft(id);
   const shared=lines.some(l=>l.id!==id && Object.keys(ITEMS[l.id]?.recipe||{}).some(g=>g in (ITEMS[id]?.recipe||{})));
   return n===0?`${ITEMS[id].name} is sold out.`:`Not enough left for that: ${ITEMS[id].name} has ${n} left${shared?" (other items in this order use the same ingredients)":""}.`;
 }
+// ---------- Menu: sold out ----------
+// A seller switches an item to Sold out when it's not available (e.g. ran out): it can't be ordered on
+// this dashboard or on the customer page until someone switches it back to Available.
+function renderMenuOff(){
+  const p=$("#menuOffPanel"); if(!p || p.hidden) return;
+  p.innerHTML=`<div class="toolbar" style="justify-content:space-between"><h2 style="color:var(--brand-deep);font-size:1.15rem;margin:0">Menu: sold out</h2>
+      <button class="btn ghost small" type="button" data-moff="close">Close</button></div>
+    <p class="muted" style="margin:4px 0 8px;font-size:.88rem">Tap an item to switch it to <b>Sold out</b> (customers can't order it) or back to <b>Available</b>.</p>
+    ${MENU.map(c=>`<h3 style="margin:10px 0 4px;font-size:1rem">${esc(c.name)}</h3><div class="btnrow">${c.items.map(([id])=>{ const off=menuOff.has(id);
+      return `<button type="button" class="btn small${off?"":" ghost"}" data-moff="${esc(id)}" aria-pressed="${off}"${menuOffBusy?" disabled":""}>${esc(ITEMS[id]?.name||id)} · ${off?"Sold out":"Available"}</button>`; }).join("")}</div>`).join("")}`;
+}
+$("#menuOffBtn").onclick=()=>{ const p=$("#menuOffPanel"); p.hidden=!p.hidden; renderMenuOff(); if(!p.hidden) p.scrollIntoView({behavior:"smooth",block:"start"}); };
+$("#menuOffPanel").addEventListener("click",async e=>{
+  const b=e.target.closest("[data-moff]"); if(!b) return;
+  if(b.dataset.moff==="close"){ $("#menuOffPanel").hidden=true; return; }
+  const id=b.dataset.moff, next=new Set(menuOff); if(next.has(id)) next.delete(id); else next.add(id);
+  menuOffBusy=true; renderMenuOff();
+  try{ await setDoc(doc(db,"settings","menuOff"),{ids:[...next].filter(x=>ITEMS[x]).sort(),updatedAt:serverTimestamp(),by:me.uid,byName:myName}); menuOff=next; }
+  catch(x){ alert("Couldn't save: "+friendlyError(x)); }
+  finally{ menuOffBusy=false; renderMenuOff(); if(!$("#dinePanel").hidden) renderDine(); }
+});
 function renderDine(){
   $("#dineCats").innerHTML=[["all","All"],...MENU.map(c=>[c.id,c.name.replace(" Series","")])]
     .map(([id,l])=>`<button type="button" class="${dineCat===id?"on":""}" data-cat="${esc(id)}">${esc(l)}</button>`).join("");
