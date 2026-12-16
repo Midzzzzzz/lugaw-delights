@@ -195,7 +195,7 @@ function start(){
   subs.push(onSnapshot(query(collection(db,"ledger"),orderBy("date","desc")), s=>{
     // newest first: by date, then by when it was recorded
     const t=e=>e.createdAt?.toMillis?.()??Infinity;
-    ledger=s.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>a.date===b.date?t(b)-t(a):(a.date<b.date?1:-1)); ledgerErr=""; ledgerLoaded=true; autoSave(); if(tab==="savings") render();
+    ledger=s.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>a.date===b.date?t(b)-t(a):(a.date<b.date?1:-1)); ledgerErr=""; ledgerLoaded=true; scheduleAutoSave(); if(tab==="savings") render();
   }, e=>{ ledgerErr="Couldn't load savings: "+friendlyError(e)+""; if(tab==="savings") render(); }));
   subs.push(onSnapshot(collection(db,"sellers"), s=>{ sellers=s.docs.map(d=>({id:d.id,...d.data()})); teamErr=""; render(); }, e=>{ teamErr="Couldn't load sellers: "+friendlyError(e)+""; render(); }));
   subs.push(onSnapshot(collection(db,"kitchen"), s=>{ kitchen=s.docs.map(d=>({id:d.id,...d.data()})); render(); }, ()=>{}));
@@ -219,7 +219,7 @@ function start(){
   }, x=>{ feesErr="Couldn't load the delivery fees: "+friendlyError(x); if(tab==="settings") render(); }));
   // Cashier shifts, newest first
   subs.push(onSnapshot(query(collection(db,"shifts"),orderBy("openedAt","desc"),limit(90)), s=>{
-    allShifts=s.docs.map(d=>({id:d.id,...d.data({serverTimestamps:"estimate"})})); shiftsErr=""; shiftsLoaded=true; autoSave();
+    allShifts=s.docs.map(d=>({id:d.id,...d.data({serverTimestamps:"estimate"})})); shiftsErr=""; shiftsLoaded=true; scheduleAutoSave();
     const want=range==="shift"?(shiftNowOpen()?.id||null):"days:"+shiftsInView().map(y=>y.id).join(",");
     if(want!==watchingShift){ renderRanges(); watchOrders(); }
     render();
@@ -244,7 +244,7 @@ function start(){
     if(invDoc) publishStock(invLeft());
     if(tab==="menu"||tab==="inventory") render();
   }, ()=>{}));
-  subs.push(onSnapshot(collection(db,"menuPhotos"), s=>{ photos={}; s.docs.forEach(d=>photos[d.id]=d.data().photo); if(tab==="menu") render(); }, ()=>{}));
+  // (menu photos are big: loaded only when the Menu tab is opened, see watchPhotos)
   subs.push(onSnapshot(doc(db,"settings","ingredients"), s=>{ ingDoc=s.exists()?s.data():null; if(ingMsg!=="Not saved yet.") ingDraft=null; if(tab==="menu"||tab==="inventory") render(); }, ()=>{}));
   // Stock tracker and refill history
   subs.push(onSnapshot(doc(db,"settings","inventory"), s=>{ invDoc=s.exists()?s.data({serverTimestamps:"estimate"}):null; invErr=""; if(ingMsg!=="Not saved yet.") ingDraft=null; watchInv(); if(tab==="inventory") render(); },
@@ -400,7 +400,7 @@ function render(force){
   else if(tab==="savings") renderSavings();
   else if(tab==="attendance") renderAttendance();
   else if(tab==="shifts") renderShifts();
-  else if(tab==="menu") renderMenu();
+  else if(tab==="menu"){ watchPhotos(); renderMenu(); }
   else if(tab==="inventory") renderInventory();
   else renderSettings();
 }
@@ -656,10 +656,18 @@ async function moneyBetween(x,payOut){
     getDocs(query(collection(db,"orders"),where("createdAt",">=",Timestamp.fromDate(a)),where("createdAt","<=",Timestamp.fromDate(b)))),
     getDocs(query(collection(db,"orders"),where("preorder","==",true),where("deliverOn",">=",ymdOf(addDays(a,-1))),where("deliverOn","<=",ymdOf(b)))),
     getDocs(query(collection(db,"orders"),where("shiftId","==",x.id)))]);
-  const all=[...new Map([...q.docs,...p.docs,...t.docs].map(d=>[d.id,{id:d.id,...d.data()}])).values()], list=inShiftOrders(x,all);
+  return moneyFrom(x,payOut,[...new Map([...q.docs,...p.docs,...t.docs].map(d=>[d.id,{id:d.id,...d.data()}])).values()]);
+}
+// A shift's money from a list of orders around it (more is fine: its own are picked out)
+function moneyFrom(x,payOut,all){
+  const list=inShiftOrders(x,all);
   const bd=salesBreakdown(list,payOut-cashDiffFrom(x,all)); // a short adds to the pay out, an over takes off it
   return { total:bd.total-bd.payOut, sales:bd.total, payOut, platform:bd.money.platform, gcash:bd.money.gcash };
 }
+// The automatic savings: worked out a few seconds after the savings or the shifts change (not on
+// every change), and the last 45 days checked again at most every 30 minutes
+let autoTimer=null, lastResync=0;
+function scheduleAutoSave(){ clearTimeout(autoTimer); autoTimer=setTimeout(autoSave,4000); }
 // Where a shift's savings come from: Foodpanda / Grab first, then GCash, and cash only for the rest
 function savedFrom(amount,m){
   const platform=Math.max(0,Math.min(amount,Math.floor(m.platform||0))), gcash=Math.max(0,Math.min(amount-platform,Math.floor(m.gcash||0)));
@@ -708,12 +716,25 @@ async function autoSave(){
     // from here, an order served or cancelled later). For the shifts of the last 45 days, the entry is
     // worked out again and replaced when the amount changed. An entry the owner deleted stays deleted.
     // An older entry saved before it recorded where its money is gets that worked out (same amount).
+    if(Date.now()-lastResync<30*60000) return; // checked a moment ago
+    lastResync=Date.now();
     const since=Date.now()-45*86400000;
-    for(const x of everyShift){
-      const e=ledger.find(l=>l.id==="auto-shift-"+x.id), closed=x.closedAt?.toMillis?.();
-      if(!e || !closed || !x.openedAt || (closed<since && e.from)) continue;
+    const check=everyShift.filter(x=>{ const e=ledger.find(l=>l.id==="auto-shift-"+x.id), closed=x.closedAt?.toMillis?.();
+      return e && closed && x.openedAt && !(closed<since && e.from); });
+    // the orders of the last 45 days in two requests (not three for every shift)
+    const recent=check.filter(x=>x.closedAt.toMillis()>=since);
+    let bulk=null;
+    if(recent.length){
+      const a=new Date(Math.min(...recent.map(x=>x.openedAt.toMillis()))-86400000), b=new Date(Math.max(...recent.map(x=>x.closedAt.toMillis())));
+      const [q,p]=await Promise.all([
+        getDocs(query(collection(db,"orders"),where("createdAt",">=",Timestamp.fromDate(a)),where("createdAt","<=",Timestamp.fromDate(b)))),
+        getDocs(query(collection(db,"orders"),where("preorder","==",true),where("deliverOn",">=",ymdOf(a)),where("deliverOn","<=",ymdOf(b))))]);
+      bulk=[...new Map([...q.docs,...p.docs].map(d=>[d.id,{id:d.id,...d.data()}])).values()];
+    }
+    for(const x of check){
+      const e=ledger.find(l=>l.id==="auto-shift-"+x.id), closed=x.closedAt.toMillis();
       const payOut=(x.moves||[]).filter(m=>m.type==="out").reduce((s,m)=>s+(m.amount||0),0);
-      const m=await moneyBetween(x,payOut);
+      const m=closed>=since&&bulk?moneyFrom(x,payOut,bulk):await moneyBetween(x,payOut);
       let amount=Math.floor(m.total*AUTO_SAVE_PCT/100);
       if(closed<since) amount=e.amount; // older than 45 days: the amount stays, only where it is is added
       const from=savedFrom(amount,m);
@@ -1454,6 +1475,13 @@ function recipePanel(si,ii,it){
     ${recipeRows(si,ii,it,"takeout")}
     <div class="btnrow"><button class="btn ghost small" data-mact="radd" data-rk="takeout" data-s="${si}" data-i="${ii}"${have.every(x=>x.id in t)?" disabled":""}>+ Add take-out item</button></div>`
       :`<p class="muted" style="margin:0;font-size:.85rem">For items made from ingredients, add the ingredients first in the <b>Inventory</b> tab.</p>`}</div>`;
+}
+// Menu photos: loaded the first time the Menu tab is opened (they're big), then kept up to date
+let photosSub=null;
+function watchPhotos(){
+  if(photosSub) return;
+  photosSub=onSnapshot(collection(db,"menuPhotos"), s=>{ photos={}; s.docs.forEach(d=>photos[d.id]=d.data().photo); if(tab==="menu") render(); }, ()=>{});
+  subs.push(()=>{ photosSub?.(); photosSub=null; });
 }
 function renderMenu(){
   const m=draftMenu(), c=m[menuCat];
