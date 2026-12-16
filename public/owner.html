@@ -114,7 +114,6 @@ table.inv input{width:90px;text-align:right;padding:5px 8px}
     <p class="err" id="l-err" hidden></p>
     <div class="btnrow"><button class="btn" type="submit">Sign in</button>
       <button class="btn ghost small" type="button" id="create">Create owner account</button></div>
-    <p class="muted" style="font-size:.85rem;margin:0">New owner? Type the email and password you want, tap <b>Create owner account</b>, then follow step 7 of the setup guide.</p>
   </form>
 
   <div class="card narrow" id="notAdmin" hidden></div>
@@ -395,7 +394,7 @@ function render(force){
       ${bd.money.unpaid?ln("Not paid yet",null,peso(bd.money.unpaid),"m-unpaid"):""}
       ${ln("Total",null,peso(bd.total-bd.payOut),null,"tot")}</section>`;
   const pending=sellers.filter(s=>s.status==="pending").length+kitchen.filter(k=>k.status==="pending").length+riders.filter(r=>r.status==="pending").length;
-  $("#tabs").innerHTML=[["sales","Sales"],["analytics","Analytics"],["orders","Orders",orders.length],["team","Staff & riders",pending],["reports","Reports",reports.filter(r=>r.status==="open").length],["shifts","Shifts",allShifts.filter(x=>!x.closedAt).length],["savings","Savings"],["attendance","Attendance",duties.filter(d=>!d.outAt&&!d.byOwner).length],["menu","Menu"],["settings","Shop settings"]]
+  $("#tabs").innerHTML=[["sales","Sales"],["orders","Orders",orders.length],["shifts","Shifts",allShifts.filter(x=>!x.closedAt).length],["savings","Savings"],["attendance","Attendance",duties.filter(d=>!d.outAt&&!d.byOwner).length],["analytics","Analytics"],["menu","Menu"],["team","Staff & riders",pending],["reports","Reports",reports.filter(r=>r.status==="open").length],["settings","Shop settings"]]
     .map(([id,l,n])=>`<button class="${tab===id?"on":""}" data-tab="${id}">${l}${n?`<span class="count">${n}</span>`:""}</button>`).join("");
   if(tab==="sales") renderSales(done);
   else if(tab==="orders") renderOrders();
@@ -595,7 +594,7 @@ $("#view").addEventListener("input",e=>{
 function renderReports(){
   const list=[...reports].sort((a,b)=>(a.status==="open"?0:1)-(b.status==="open"?0:1));
   $("#view").innerHTML=`${reportsErr?`<div class="flag" style="margin-top:12px">${esc(reportsErr)}</div>`:""}
-    <p class="muted" style="margin:12px 0 8px;font-size:.88rem">Problems customers reported about their orders. Call the customer, check with the rider, then mark it resolved.</p>
+    <div style="margin-top:12px"></div>
     <div class="grid-cards">${list.map(r=>{
       const c=contacts[r.orderId];
       if(c===undefined){ contacts[r.orderId]=null; getDoc(doc(db,"contacts",r.orderId)).then(s=>{ contacts[r.orderId]=s.exists()?s.data():{}; render(); }).catch(()=>{}); }
@@ -930,11 +929,11 @@ function renderAnalytics(){
       <div class="stat"><b>${carts}</b><span>Added something to the cart (${pct(carts,people)})</span></div>
       <div class="stat"><b>${ords.length}</b><span>Online orders${anaSpan(anaRange).from!=null&&anaSpan(anaRange).from>=new Date(ANA_START+"T00:00")?` (${pct(ords.length,people)} of visitors)`:""}</span></div>
     </div>
-    ${table("Where they came from",count(vis,v=>v.src||"Direct / QR"),"visit","“Direct / QR”: typed the address, a saved link, or scanned the QR poster.")}
-    ${table("Where visitors are",count(vis,v=>v.city?[v.city,v.region].filter(Boolean).join(", "):"Unknown"),"visit","Approximate, from their internet connection: often the internet provider's city, not the exact place.")}
-    ${table("Delivery orders by barangay",count(ords.filter(o=>o.mode==="Delivery"),o=>o.zoneName||"Unknown"),"order",`Exact, from the barangay chosen in the order. Pickup orders: ${ords.filter(o=>o.mode==="Pickup").length}.`)}
+    ${table("Where they came from",count(vis,v=>v.src||"Direct / QR"),"visit","Direct / QR: typed the address, a saved link or the QR poster.")}
+    ${table("Where visitors are",count(vis,v=>v.city?[v.city,v.region].filter(Boolean).join(", "):"Unknown"),"visit","Approximate (from their internet connection).")}
+    ${table("Delivery orders by barangay",count(ords.filter(o=>o.mode==="Delivery"),o=>o.zoneName||"Unknown"),"order",`Pickup orders: ${ords.filter(o=>o.mode==="Pickup").length}.`)}
     ${table("Devices",count(vis,v=>DEV[v.dev]||v.dev||"Unknown"),"visit")}
-    <p class="muted" style="font-size:.8rem;margin:10px 0 0">Online orders and delivery barangays go back to the first order. Visits, cart, where they came from, cities and devices are counted from Dec 16, 2026 (they weren't recorded before). One visit per phone a day. Updated ${esc(new Date(anaData.at).toLocaleTimeString("en-PH",{hour:"numeric",minute:"2-digit"}))}.</p>`;
+    <p class="muted" style="font-size:.8rem;margin:10px 0 0">Visits are counted from Dec 16, 2026 (one per phone a day); orders go back to the first one. Updated ${esc(new Date(anaData.at).toLocaleTimeString("en-PH",{hour:"numeric",minute:"2-digit"}))}.</p>`;
 }
 $("#view").addEventListener("submit",e=>{ if(e.target.id!=="anaCustom") return; e.preventDefault();
   let a=$("#ana-from").value, b=$("#ana-to").value||todayStr(); if(!a) return; if(a>b) [a,b]=[b,a];
@@ -1429,13 +1428,11 @@ function renderTeam(){
       <div class="btnrow"><button class="btn small" type="submit">Save</button><button class="btn ghost small" type="button" data-pwsuggest>Suggest a password</button><button class="btn ghost small" type="button" data-pwcancel>Cancel</button></div>
       ${pwMsg?`<p class="${pwOk?"":"err"}" style="margin:0">${esc(pwMsg)}</p>`:""}</form>`:""}</div>`;
   $("#view").innerHTML=`<h2 style="color:var(--brand-deep);margin:16px 0 4px">Sellers</h2>
-    <p class="muted" style="margin:0 0 8px;font-size:.88rem">Sellers register at <b>seller.html</b>. Approve them here so they can take orders.</p>
     ${teamErr?`<div class="flag">${esc(teamErr)}</div>`:""}<div class="grid-cards">${sort(sellers).map(s=>card(s,"sellers","")).join("")||`<p class="empty">No seller applications yet.</p>`}</div>
     <h2 style="color:var(--brand-deep);margin:20px 0 4px">Kitchen staff</h2>
-    <p class="muted" style="margin:0 0 8px;font-size:.88rem">Kitchen staff register at <b>kitchen.html</b>. They only see orders being cooked and mark food ready: no payments, customer details or sales.</p>
     <div class="grid-cards">${sort(kitchen).map(k=>card(k,"kitchen","")).join("")||`<p class="empty">No kitchen staff applications yet.</p>`}</div>
     <h2 style="color:var(--brand-deep);margin:20px 0 4px">Riders</h2>
-    <p class="muted" style="margin:0 0 8px;font-size:.88rem">Check their license, OR/CR and clearance in person before approving.</p>
+    <p class="muted" style="margin:0 0 8px;font-size:.85rem">Check their license, OR/CR and clearance in person before approving.</p>
     <div class="grid-cards">${sort(riders).map(r=>card(r,"riders",`<b>Area</b><span>${esc(r.area)}</span>
       <b>Vehicle</b><span>${esc(r.vehicle)}${r.plate?" · "+esc(r.plate):""}</span><b>License</b><span>${esc(r.license)||"—"}</span>
       <b>Agreement</b><span>${contractStatus(r)}</span>
@@ -1535,14 +1532,12 @@ function recipeRows(si,ii,it,kind){
 }
 function recipePanel(si,ii,it){
   const r=it.recipe||{}, t=it.takeout||{}, have=ingList();
-  return `<div class="recipe"><b style="font-size:.85rem">Ingredients for one ${esc(it.name||"serving")}</b>
+  return `<div class="recipe"><b style="font-size:.85rem">Ingredients of ${esc(it.name||"this item")} <span class="muted" style="font-weight:600">(sellers mark them Out of stock)</span></b>
     ${recipeRows(si,ii,it,"recipe")||`<p class="muted" style="margin:0;font-size:.85rem">No ingredients yet.</p>`}
     <div class="btnrow">${have.length?`<button class="btn ghost small" data-mact="radd" data-rk="recipe" data-s="${si}" data-i="${ii}"${have.every(x=>x.id in r)?" disabled":""}>+ Add ingredient</button>`:""}
+      <button class="btn ghost small" data-mact="newing" data-s="${si}" data-i="${ii}">+ New ingredient</button>
       ${"i_"+it.id in r?"":`<button class="btn ghost small" data-mact="rself" data-s="${si}" data-i="${ii}" title="For drinks and ready-made items: one order uses one of this item">Count this item itself</button>`}</div>
-    ${have.length?`<b style="font-size:.85rem;margin-top:6px">Only when taken out <span class="muted" style="font-weight:600">(deliveries, and dine-in with Box picked), e.g. its take-out box</span></b>
-    ${recipeRows(si,ii,it,"takeout")}
-    <div class="btnrow"><button class="btn ghost small" data-mact="radd" data-rk="takeout" data-s="${si}" data-i="${ii}"${have.every(x=>x.id in t)?" disabled":""}>+ Add take-out item</button></div>`
-      :`<p class="muted" style="margin:0;font-size:.85rem">For items made from ingredients, add the ingredients first in the <b>Inventory</b> tab.</p>`}</div>`;
+    </div>`;
 }
 // Menu photos: loaded the first time the Menu tab is opened (they're big), then kept up to date
 let photosSub=null;
@@ -1555,9 +1550,7 @@ function renderMenu(){
   const m=draftMenu(), c=m[menuCat];
   $("#view").innerHTML=`<section class="card" style="margin-top:12px">
     <h2 style="color:var(--brand-deep)">Menu</h2>
-    <p class="muted" style="margin:4px 0 8px;font-size:.88rem">Pick a category, then change names and prices, add or remove items, and set the ingredients each item uses.
-      An item shows as <b>sold out</b> by itself when the inventory runs short of an ingredient it needs. Tap <b>+ Photo</b> to show a picture of the food on the customer menu (photos are saved right away). Tap <b>Save menu</b> when you're done.
-      Customers and sellers see the new menu the next time they open or refresh the page or app.</p>
+    <p class="muted" style="margin:4px 0 8px;font-size:.85rem">Tap <b>Save menu</b> when you're done (photos save right away).</p>
     <div class="cats2">${m.map((s,i)=>`<button class="chip ${i===menuCat?"on":""}" data-mact="cat" data-s="${i}">${esc(s.name||"Untitled")} <span class="muted">${s.items.length}</span></button>`).join("")}
       <button class="chip" data-mact="sadd">+ Category</button></div>
     ${c?`<div class="msec">
@@ -1632,6 +1625,15 @@ $("#view").addEventListener("click",async e=>{
     if(!ingList().some(g=>g.id===gid)){
       b.disabled=true;
       try{ await setDoc(doc(db,"settings","ingredients"),{list:[...ingList(),{id:gid,name:String(it.name).trim(),unit:"pcs"}],updatedAt:serverTimestamp()}); }
+      catch(x){ menuMsg="Couldn't add it: "+friendlyError(x); return render(true); }
+    }
+    it.recipe={...it.recipe,[gid]:1};
+  }
+  else if(a==="newing"){ // a new ingredient: added to the ingredient list now and to this item
+    const name=String(prompt("New ingredient, e.g. Egg, Shanghai, Rice")||"").trim().replace(/\s+/g," ").slice(0,60); if(!name) return;
+    const it=c.items[ii], same=ingList().find(g=>String(g.name).toLowerCase()===name.toLowerCase()), gid=same?.id||"g"+Date.now().toString(36);
+    if(!same){
+      try{ await setDoc(doc(db,"settings","ingredients"),{list:[...ingList(),{id:gid,name,unit:"pcs"}],updatedAt:serverTimestamp()}); }
       catch(x){ menuMsg="Couldn't add it: "+friendlyError(x); return render(true); }
     }
     it.recipe={...it.recipe,[gid]:1};
@@ -2032,7 +2034,7 @@ function renderShifts(){
       <div class="btnrow" style="margin-top:8px"><button class="btn small" data-shorders="${esc(x.id)}">See this shift's orders</button><button class="btn ghost small" data-shdel="${esc(x.id)}">Delete shift</button></div>`; };
   $("#view").innerHTML=`<div class="card" style="margin-top:12px">
     <h2 style="color:var(--brand-deep)">Shifts</h2>
-    <p class="muted" style="font-size:.88rem;margin:4px 0 8px">Sellers open a shift with the cash in the drawer and close it by counting the drawer. Tap a shift for its details.</p>
+    <p class="muted" style="font-size:.85rem;margin:4px 0 8px">Tap a shift for its details.</p>
     ${pastPanel()}
     ${shiftsErr?`<div class="flag">${esc(shiftsErr)}</div>`:""}
     <div class="tablewrap"><table class="orders shiftlist"><thead><tr><th>Opened</th><th>Closed</th><th>Cashier</th><th class="n">Orders</th><th class="n">GCash</th><th class="n">Foodpanda / Grab</th><th class="n">Expected cash</th><th class="n">Sales</th><th class="n">Pay out</th><th class="n">Total sales</th><th class="n">Counted</th><th>Cash</th><th class="n">Final sales</th></tr></thead>

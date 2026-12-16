@@ -161,7 +161,7 @@
     <div class="grid-cards" id="board"></div>
     <div class="card" id="attendCard" hidden>
       <h2 style="color:var(--brand-deep);font-size:1.15rem;margin:0">Staff attendance</h2>
-      <p class="muted" style="margin:4px 0 10px;font-size:.9rem">Staff scan their QR card when they start and when they finish their duty.</p>
+      <p class="muted" style="margin:4px 0 10px;font-size:.85rem">Scan when starting and when finishing.</p>
       <div class="btnrow"><button class="btn" type="button" id="scanBtn">Scan staff QR</button>
         <button class="btn ghost small" type="button" id="codeBtn">Type the code instead</button></div>
       <form id="codeForm" class="btnrow" hidden style="margin-top:8px"><input id="codeIn" maxlength="16" autocomplete="off" autocapitalize="characters" placeholder="Code under the QR" aria-label="Code under the QR" style="max-width:220px;text-transform:uppercase">
@@ -530,7 +530,7 @@ function renderMenuOff(){
   const soldNow=Object.keys(ITEMS).filter(id=>!ITEMS[id].off && isOff(id)).map(id=>ITEMS[id].name);
   p.innerHTML=`<div class="toolbar" style="justify-content:space-between"><h2 style="color:var(--brand-deep);font-size:1.15rem;margin:0">Out of stock</h2>
       <button class="btn ghost small" type="button" data-moff="close">Close</button></div>
-    ${`<p class="muted" style="margin:4px 0 8px;font-size:.88rem">Tap what ran out: every item in that category, or that uses that ingredient, is sold out (customers can't order it). Tap it again when it's back.</p>
+    ${`<p class="muted" style="margin:4px 0 8px;font-size:.85rem">Tap what ran out. Tap again when it's back.</p>
     <h3 style="margin:8px 0 4px;font-size:1rem">Categories</h3>
     <div class="btnrow">${MENU.map(c=>{ const out=outCat.has(c.id);
       return `<button type="button" class="btn small${out?"":" ghost"}" data-mcat="${esc(c.id)}" aria-pressed="${out}"${menuOffBusy?" disabled":""}>${esc(c.name)} · ${out?"Out":"Available"}</button>`; }).join("")}</div>
@@ -856,7 +856,7 @@ function settleSummary(list){
         <div class="muted" style="font-size:.88rem">Cash they collected for you: ${peso(t.cash)} · Fees you owe them (GCash orders): ${peso(t.fees)}</div>
         <div>${line}</div></div>`;
     }).join("")}
-    <p class="muted" style="margin:0;font-size:.85rem">After you send or receive the money, tap the button on each order below to mark it settled.</p></div>`;
+    </div>`;
 }
 
 // While a seller is typing in a box on the board (GCash Ref No., cash received, cancel reason),

@@ -410,7 +410,6 @@ function renderHistory(){
   if(!pastOrders.length){ $("#histBox").innerHTML=`<h2 style="margin:0">Past orders</h2><p class="muted" style="margin:0">Your orders show here once they're delivered or picked up.</p>`; return; }
   const busy=document.body.classList.contains("tracking"), shown=histAll?pastOrders:pastOrders.slice(0,5);
   $("#histBox").innerHTML=`<h2 style="margin:0">Past orders</h2>
-    <p class="muted" style="margin:0;font-size:.85rem">Your past orders on this ${appView?"phone":"phone or browser"}. Tap <b>Order again</b> to put the same items in your order.</p>
     ${shown.map(o=>`<div class="hist">
       <div class="btnrow" style="justify-content:space-between"><b class="num">${esc(o.code)}</b><span class="pill ${o.status==="cancelled"?"off":"done"}">${esc(o.status==="cancelled"?"Cancelled":o.mode==="Pickup"?"Picked up":"Delivered")}</span></div>
       <div class="when">${esc((o.createdAt?.toDate?.()||new Date()).toLocaleString("en-PH",{dateStyle:"medium",timeStyle:"short"}))}${o.preorder?" · Pre-order":""}</div>
