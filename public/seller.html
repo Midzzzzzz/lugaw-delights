@@ -178,7 +178,7 @@
 
 <script type="module">
 import { onAuthStateChanged, signInWithEmailAndPassword, createUserWithEmailAndPassword, signOut } from "./fb/auth.js";
-import { doc, getDoc, setDoc, updateDoc, onSnapshot, collection, query, where, orderBy, limit, serverTimestamp, writeBatch, Timestamp } from "./fb/firestore.js";
+import { doc, getDoc, setDoc, updateDoc, onSnapshot, collection, query, where, orderBy, limit, serverTimestamp, writeBatch, Timestamp, deleteField } from "./fb/firestore.js";
 import { receiptBytes, openDrawerBytes, toBase64, shiftBytes, refillBytes } from "./escpos.js";
 import { prepMinutes, orderType, PLATFORMS, salesRows, isPreorder, preorderWhen, preorderReleaseAt, PREORDER_PAY_MINUTES, preorderItems, paymentSent, paymentRejected, saleAt, ymdOf } from "./common.js";
 import { shiftSummary } from "./common.js";
@@ -1021,6 +1021,7 @@ function orderCard(o){
   // the screenshot isn't a real payment, or the money isn't there: the customer is asked to pay again
   if(o.payment==="GCash" && !dineIn && !o.paymentConfirmed && paymentSent(o) && !["cancelled","delivered"].includes(o.status)) acts.splice(1,0,["notpaid","Payment not received","btn ghost small"]);
   if(dineIn && ["preparing","completed"].includes(o.status)) acts.push(["additems","Change order","btn ghost small"]);
+  if(dineIn && ["preparing","completed"].includes(o.status) && ["Cash","GCash"].includes(o.payment) && !PLATFORMS[o.source]) acts.push(["paychange",`Pay by ${o.payment==="Cash"?"GCash":"cash"} instead`,"btn ghost small"]);
   // a paid order isn't cancelled (the sale stays on the books): change it instead
   if((ACTIVE.includes(o.status) && !(dineIn && hasPayment(o))) || (dineIn && o.status==="completed" && !hasPayment(o))) acts.push(["cancelled","Cancel","btn ghost small"]);
   const rider=o.riderName?`<b>Rider</b><span>${esc(o.riderName)} · <span class="num">${esc(o.riderPhone)}</span></span>`:
@@ -1051,11 +1052,39 @@ function orderCard(o){
       ${del?`<div><span>Delivery (rider)</span><span>${peso(o.deliveryFee)}</span></div>`:""}${boxRow(o)}
       <div class="grand"><span>Total</span><span>${peso(o.total)}</span></div></div>
     ${cashBlock(o)}
-    ${cancelling[o.id]?cancelBox(o):`<div class="btnrow">${acts.map(([s,l,c])=>`<button class="${c}" data-set="${s}" data-id="${esc(o.id)}"${s==="waitpay"?" disabled":""}>${l}</button>`).join("")}
+    ${payChanging[o.id]?payChangeBox(o):cancelling[o.id]?cancelBox(o):`<div class="btnrow">${acts.map(([s,l,c])=>`<button class="${c}" data-set="${s}" data-id="${esc(o.id)}"${s==="waitpay"?" disabled":""}>${l}</button>`).join("")}
       <button class="btn ghost small" data-print="${esc(o.id)}">Print receipt</button>${del&&["assigned","picked_up","delivered"].includes(o.status)?`<button class="btn ghost small" data-proofs="${esc(o.id)}">Rider photos</button>`:""}</div>`}
   </div>`;
 }
 
+// A dine-in customer changes how they pay (cash <-> GCash), also after it went to the kitchen or was paid
+const payChanging={};
+function payChangeBox(o){
+  const to=o.payment==="Cash"?"GCash":"Cash", paid=hasPayment(o), d=payChanging[o.id];
+  const n=Math.floor(Number(d.cash)), given=d.cash!==""&&n>=o.total;
+  const body=!paid?`Change to <b>${to}</b>? Not paid yet: they pay ${peso(o.total)} by ${to==="GCash"?"GCash":"cash"}.`
+    :to==="GCash"?`Change to <b>GCash</b>: give back the <b>${peso(o.cashGiven??o.total)}</b> cash, then check that <b>${peso(o.total)}</b> arrived in GCash.`
+    :`Change to <b>cash</b>: they pay ${peso(o.total)} in cash. Cash received:
+      <input type="number" inputmode="numeric" min="0" step="1" data-paycash="${esc(o.id)}" data-focus-key="pc-${esc(o.id)}" value="${esc(d.cash)}" placeholder="${o.total}" style="max-width:140px">
+      ${d.cash!==""?(given?`Change: <b>${peso(n-o.total)}</b>`:`<span style="color:var(--brand-deep)">Short by ${peso(o.total-(n||0))}</span>`):""}
+      <br><span class="muted">Send back their GCash payment of ${peso(o.paidTotal??o.total)}.</span>`;
+  return `<div class="flag" style="display:grid;gap:8px"><div>${body}</div>${d.err?`<div class="err">${esc(d.err)}</div>`:""}
+    <div class="btnrow"><button class="btn small" data-paychange-go="${esc(o.id)}"${paid&&to==="Cash"&&!given?" disabled":""}>${!paid?`Change to ${to}`:to==="GCash"?`GCash ${peso(o.total)} received`:"Save: paid in cash"}</button>
+      <button class="btn ghost small" data-paychange-back="${esc(o.id)}">Back</button></div></div>`;
+}
+$("#board").addEventListener("input",e=>{ const id=e.target.dataset?.paycash; if(!id||!payChanging[id]) return;
+  payChanging[id].cash=e.target.value; render(true); });
+async function payChangeGo(o){
+  const to=o.payment==="Cash"?"GCash":"Cash", paid=hasPayment(o), d=payChanging[o.id];
+  const log={payment:to,paymentWas:o.payment,paymentChangedAt:serverTimestamp(),paymentChangedBy:me.uid,paymentChangedByName:myName};
+  let upd;
+  if(!paid) upd=log;
+  else if(to==="GCash") upd={...log,cashGiven:deleteField(),paid:true,paidAt:serverTimestamp(),paidTotal:o.total};
+  else { const n=Math.floor(Number(d.cash)); if(!(n>=o.total)) return;
+    upd={...log,cashGiven:n,paid:deleteField(),paidAt:deleteField(),gcashRef:deleteField(),paidTotal:o.total}; }
+  try{ await updateDoc(doc(db,"orders",o.id),upd); delete payChanging[o.id]; if(paid) openDrawer(); render(true); } // cash goes out (or in): the drawer opens
+  catch(x){ d.err=friendlyError(x); render(true); }
+}
 // Dine-in cash: what the customer paid and the change. Can be filled in any time,
 // e.g. when they pay after eating. Typed amounts survive the board re-rendering.
 const givenDraft={};
@@ -1515,6 +1544,9 @@ $("#board").addEventListener("click", async e=>{
     return;
   }
   if(b.dataset.set==="cancelled"){ cancelling[b.dataset.id]={reason:"",other:""}; render(); return; }
+  if(b.dataset.set==="paychange"){ payChanging[b.dataset.id]={cash:"",err:""}; render(); return; }
+  if(b.dataset.paychangeBack){ delete payChanging[b.dataset.paychangeBack]; render(); return; }
+  if(b.dataset.paychangeGo){ const o=orders.find(x=>x.id===b.dataset.paychangeGo); if(o){ b.disabled=true; await payChangeGo(o); } return; }
   if(b.dataset.set==="paid" && b.dataset.sure!=="1"){ b.dataset.sure="1"; b.textContent="Found it in GCash? Tap again"; return; }
   if(b.dataset.cancelBack){ delete cancelling[b.dataset.cancelBack]; render(); return; }
   if(b.dataset.cancelConfirm){

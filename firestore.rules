@@ -769,6 +769,27 @@ service cloud.firestore {
                 || (request.resource.data.sellerUid == uid() && str(request.resource.data.sellerName, 80)
                     && resource.data.get('sellerUid', null) in [null, uid()])))
 
+        // Dine-in customer changes how they pay (Cash <-> GCash), also after it was sent to the kitchen
+        // or paid. Not paid yet: only the way changes. Paid: the new payment covers the total (cash
+        // received at least the total, or GCash marked received now). Logged with who, when and the old way.
+        || (isSeller() && resource.data.mode == 'Dine-in'
+            && resource.data.status in ['preparing', 'completed']
+            && !(resource.data.get('source', '') in ['foodpanda', 'grab'])
+            && resource.data.payment in ['Cash', 'GCash'] && request.resource.data.payment in ['Cash', 'GCash']
+            && request.resource.data.payment != resource.data.payment
+            && changed().hasOnly(['payment','cashGiven','paid','paidAt','gcashRef','paidTotal','paymentChangedAt','paymentChangedBy','paymentChangedByName','paymentWas'])
+            && request.resource.data.paymentChangedAt == request.time
+            && request.resource.data.paymentChangedBy == uid() && str(request.resource.data.paymentChangedByName, 80)
+            && request.resource.data.paymentWas == resource.data.payment
+            && ((!('cashGiven' in resource.data) && resource.data.get('paid', false) != true
+                 && !('cashGiven' in request.resource.data) && request.resource.data.get('paid', false) != true)
+              || (request.resource.data.paidTotal == resource.data.total
+                 && ((request.resource.data.payment == 'GCash' && request.resource.data.get('paid', false) == true
+                      && !('cashGiven' in request.resource.data) && request.resource.data.paidAt == request.time)
+                   || (request.resource.data.payment == 'Cash' && amount(request.resource.data.cashGiven)
+                      && request.resource.data.cashGiven >= resource.data.total
+                      && request.resource.data.get('paid', false) != true && !('gcashRef' in request.resource.data))))))
+
         // Dine-in customer changes their order, before or after paying: a seller adds, removes
         // or changes items. A lower total is only allowed when the removal is logged
         // (removed list grows, with who and when), so totals can't be quietly cut. A paid
