@@ -883,22 +883,36 @@ const hmOf=t=>t==null?"":new Date(t).toLocaleTimeString("en-PH",{hour:"numeric",
 // Customer page visits (saved by the server once a day per phone, with the approximate city), the
 // first item added to the cart, and the online orders (delivery and pickup) of the days chosen.
 // Loaded when the tab is opened (and with Refresh), not kept live.
+// anaRange: "1" | "7" | "30" (days up to today), "month" (this month), "all" (since the first order),
+// or "c:YYYY-MM-DD:YYYY-MM-DD" (dates the owner picked)
 let anaRange="7", anaData=null, anaLoading=false, anaErr="";
+const ANA_START="2026-12-16"; // visits, sources, cities and devices are counted from this day
+function anaSpan(r){
+  const today=new Date(); today.setHours(0,0,0,0); const end=new Date(+today+86400000);
+  if(r==="all") return {from:null,to:null};
+  if(r==="month") return {from:new Date(today.getFullYear(),today.getMonth(),1),to:end};
+  if(r.startsWith("c:")){ const [,a,b]=r.split(":"); return {from:new Date(a+"T00:00"),to:new Date(new Date(b+"T00:00").getTime()+86400000)}; }
+  return {from:new Date(+today-(+r-1)*86400000),to:end};
+}
 async function loadAnalytics(){
   if(anaLoading) return; anaLoading=true; anaErr="";
-  const want=anaRange, from=new Date(); from.setHours(0,0,0,0); from.setDate(from.getDate()-(+want-1));
+  const want=anaRange, {from,to}=anaSpan(want);
+  const range=(c,f)=>{ const w=[]; if(from) w.push(where(f,">=",Timestamp.fromDate(from))); if(to) w.push(where(f,"<",Timestamp.fromDate(to))); return w.length?query(collection(db,c),...w):collection(db,c); };
   try{
-    const [v,o]=await Promise.all([getDocs(query(collection(db,"visits"),where("at",">=",Timestamp.fromDate(from)))),
-      getDocs(query(collection(db,"orders"),where("createdAt",">=",Timestamp.fromDate(from))))]);
+    const [v,o]=await Promise.all([getDocs(range("visits","at")),getDocs(range("orders","createdAt"))]);
     anaData={range:want, at:Date.now(), visits:v.docs.map(d=>d.data()),
       orders:o.docs.map(d=>d.data()).filter(x=>!x.manual && x.mode!=="Dine-in" && x.status!=="cancelled")}; // placed on the customer page
   }catch(x){ anaErr="Couldn't load the analytics: "+friendlyError(x); }
   anaLoading=false; if(tab==="analytics") render(true);
 }
 function renderAnalytics(){
-  const ranges=[["1","Today"],["7","Last 7 days"],["30","Last 30 days"]];
+  const ranges=[["1","Today"],["7","Last 7 days"],["30","Last 30 days"],["month","This month"],["all","All time"]];
+  const custom=anaRange.startsWith("c:")?anaRange.split(":"):null;
   const head=`<div class="toolbar" style="margin-top:12px;justify-content:space-between"><div class="btnrow">${ranges.map(([k,l])=>`<button class="chip ${anaRange===k?"on":""}" data-ana-range="${k}">${l}</button>`).join("")}</div>
-    <button class="btn ghost small" type="button" data-ana-refresh>Refresh</button></div>`;
+    <button class="btn ghost small" type="button" data-ana-refresh>Refresh</button></div>
+    <form id="anaCustom" class="btnrow" style="margin-top:6px;align-items:end"><label class="f" for="ana-from">From<input type="date" id="ana-from" value="${custom?custom[1]:""}" max="${todayStr()}"></label>
+      <label class="f" for="ana-to">To<input type="date" id="ana-to" value="${custom?custom[2]:todayStr()}" max="${todayStr()}"></label>
+      <button class="btn small${custom?"":" ghost"}" type="submit">Show these dates</button></form>`;
   if(anaErr){ $("#view").innerHTML=head+`<div class="flag" style="margin-top:12px">${esc(anaErr)}</div>`; return; }
   if(!anaData || anaData.range!==anaRange){ loadAnalytics(); $("#view").innerHTML=head+`<p class="muted" style="margin-top:12px">Loading…</p>`; return; }
   const vis=anaData.visits.filter(v=>v.kind==="visit"), people=new Set(vis.map(v=>v.vid)).size;
@@ -911,16 +925,19 @@ function renderAnalytics(){
         <td style="width:35%"><div class="bar" style="width:${Math.round(n/max*100)}%"></div></td></tr>`).join("")||`<tr><td class="muted">Nothing yet.</td></tr>`}</tbody></table></div></section>`; };
   const DEV={phone:"Phone (browser)",tablet:"Tablet",computer:"Computer",app:"Lugaw Delights app"};
   $("#view").innerHTML=head+`<div class="stats" style="margin-top:12px">
-      <div class="stat"><b>${people}</b><span>People who opened the order page</span></div>
+      <div class="stat"><b>${people}</b><span>People who opened the order page${anaSpan(anaRange).from==null||anaSpan(anaRange).from<new Date(ANA_START+"T00:00")?" (counted from Dec 16, 2026)":""}</span></div>
       <div class="stat"><b>${carts}</b><span>Added something to the cart (${pct(carts,people)})</span></div>
-      <div class="stat"><b>${ords.length}</b><span>Online orders (${pct(ords.length,people)} of visitors)</span></div>
+      <div class="stat"><b>${ords.length}</b><span>Online orders${anaSpan(anaRange).from!=null&&anaSpan(anaRange).from>=new Date(ANA_START+"T00:00")?` (${pct(ords.length,people)} of visitors)`:""}</span></div>
     </div>
     ${table("Where they came from",count(vis,v=>v.src||"Direct / QR"),"visit","“Direct / QR”: typed the address, a saved link, or scanned the QR poster.")}
     ${table("Where visitors are",count(vis,v=>v.city?[v.city,v.region].filter(Boolean).join(", "):"Unknown"),"visit","Approximate, from their internet connection: often the internet provider's city, not the exact place.")}
     ${table("Delivery orders by barangay",count(ords.filter(o=>o.mode==="Delivery"),o=>o.zoneName||"Unknown"),"order",`Exact, from the barangay chosen in the order. Pickup orders: ${ords.filter(o=>o.mode==="Pickup").length}.`)}
     ${table("Devices",count(vis,v=>DEV[v.dev]||v.dev||"Unknown"),"visit")}
-    <p class="muted" style="font-size:.8rem;margin:10px 0 0">Counted from Dec 16, 2026. One visit per phone a day. Updated ${esc(new Date(anaData.at).toLocaleTimeString("en-PH",{hour:"numeric",minute:"2-digit"}))}.</p>`;
+    <p class="muted" style="font-size:.8rem;margin:10px 0 0">Online orders and delivery barangays go back to the first order. Visits, cart, where they came from, cities and devices are counted from Dec 16, 2026 (they weren't recorded before). One visit per phone a day. Updated ${esc(new Date(anaData.at).toLocaleTimeString("en-PH",{hour:"numeric",minute:"2-digit"}))}.</p>`;
 }
+$("#view").addEventListener("submit",e=>{ if(e.target.id!=="anaCustom") return; e.preventDefault();
+  let a=$("#ana-from").value, b=$("#ana-to").value||todayStr(); if(!a) return; if(a>b) [a,b]=[b,a];
+  anaRange=`c:${a}:${b}`; document.activeElement?.blur(); render(true); });
 $("#view").addEventListener("click",e=>{ if(tab!=="analytics") return;
   const r=e.target.closest("[data-ana-range]"); if(r){ anaRange=r.dataset.anaRange; render(true); return; }
   if(e.target.closest("[data-ana-refresh]")){ anaData=null; render(true); } });
