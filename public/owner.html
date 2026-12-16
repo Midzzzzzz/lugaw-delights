@@ -142,6 +142,7 @@ const $=s=>document.querySelector(s);
 let outIngs=[]; // ingredients a seller switched to Out: 0 on hand
 let splitOffset=null; // savings: the owner's correction of where the money is (still counted in the amounts)
 let staffPays=[]; // part payments not yet settled (staffPays where applied == false)
+const attOpen=new Set(); // Attendance: folded sections the owner opened
 let crew=[], duties=[], attErr="", attMsg="", attPeriod=null, attStaff=""; // staff attendance (see "Staff attendance & pay")
 let ledger=[], ledgerErr="", agreements={}, store={}, deliveryFees=null, feesSaved=false, feesErr="", reports=[], reportsErr="", subs=[], ordersSub=null, orders=[], sellers=[], kitchen=[], riders=[], contacts={}, open=null, teamErr="";
 let range="shift", pickedShift=null, tab="sales", filter="all", search="";
@@ -955,12 +956,49 @@ function renderAttendance(){
   const groups=[...by.values()].sort((a,b)=>a.name.localeCompare(b.name));
   const tot=groups.reduce((t,g)=>({count:t.count+g.count,pay:t.pay+g.pay,paid:t.paid+g.paid}),{count:0,pay:0,paid:0});
   const onNow=duties.filter(d=>!d.outAt && !d.byOwner); // a duty the owner recorded without a time out isn't "on duty now"
+  const sec=(k,title,inner,open)=>`<details class="card attsec" data-att-sec="${k}" style="margin-top:12px"${open?" open":""}><summary style="cursor:pointer;font-weight:700;color:var(--brand-deep)">${title}</summary>${inner}</details>`;
   $("#view").innerHTML=`${attErr?`<div class="flag" style="margin-top:12px">${esc(attErr)}</div>`:""}
-  <p class="notice" style="margin:12px 0 0">Add each staff member with their <b>pay per duty</b> and print their <b>QR card</b>. At the counter (seller app → <b>Attendance</b>) they scan it when they start and again when they finish: that's one duty. ${onNow.length?`<b>On duty now:</b> ${onNow.map(d=>`${esc(d.name)} (since ${esc(hmOf(dms(d.inAt)))})`).join(", ")}.`:"Nobody is on duty now."}</p>
+  ${onNow.length?`<p style="margin:12px 0 0"><span class="pill go">On duty</span> ${onNow.map(d=>`${esc(d.name)} <span class="muted">(since ${esc(hmOf(dms(d.inAt)))})</span>`).join(", ")}</p>`:""}
   ${attMsg?`<p class="flag" style="margin:12px 0 0">${attMsg}</p>`:""}
   <div class="card" style="margin-top:12px">
-    <div class="toolbar" style="justify-content:space-between"><h2 style="color:var(--brand-deep);font-size:1.2rem">Staff and pay per duty</h2>
-      ${crew.length?`<button class="btn small" type="button" data-att-cards="all">Print all QR cards</button>`:""}</div>
+    <div class="toolbar" style="justify-content:space-between"><h2 style="color:var(--brand-deep);font-size:1.2rem">Pay</h2>
+      <div class="btnrow"><select id="att-staff" aria-label="Show staff" style="width:auto"><option value="">All staff</option>${staffOpts.map(o=>`<option value="${esc(o.id)}"${o.id===attStaff?" selected":""}>${esc(o.name)}</option>`).join("")}</select>
+        <select id="att-period" aria-label="Pay period" style="width:auto">${ps.map(x=>`<option value="${x.key}"${x.key===p.key?" selected":""}>${esc(x.label)}</option>`).join("")}</select></div></div>
+    <div class="stats" style="margin-top:8px">
+      <div class="stat"><b>${peso(tot.pay)}</b><span>Total pay (${tot.count} dut${tot.count===1?"y":"ies"})</span></div>
+      <div class="stat"><b>${peso(tot.paid)}</b><span>Paid</span></div>
+      <div class="stat"><b>${peso(tot.pay-tot.paid)}</b><span>Still to pay</span></div>
+    </div>
+    ${(()=>{ const old=duties.filter(x=>x.paidAt && !x.paidLedger), sum=old.reduce((t,x)=>t+(x.rate||0),0);
+      return old.length?`<p class="flag" style="margin:10px 0 0">${old.length} dut${old.length===1?"y was":"ies were"} marked paid before pay was taken from savings (${peso(sum)}). <button class="btn small" type="button" data-att-oldpay="1">Take ${peso(sum)} from savings</button></p>`:""; })()}
+    <div class="tablewrap"><table class="orders"><thead><tr><th>Staff</th><th class="n">Duties</th><th class="n">Pay</th><th class="n">Still to pay</th><th></th></tr></thead><tbody>
+    ${groups.map(g=>`<tr><td><b>${esc(g.name)}</b></td><td class="n">${g.count}</td><td class="n">${peso(g.pay)}</td><td class="n">${peso(g.pay-g.paid)}</td>
+      <td>${g.pay-g.paid>0?`<div class="btnrow"><button class="btn ghost small" type="button" data-att-part="${esc(g.id)}">Pay part</button><button class="btn small" type="button" data-att-pay="${esc(g.id)}">Mark paid</button></div>`:`<span class="pill go">Paid</span>`}
+        ${g.parts.map(x=>`<div class="muted" style="font-size:.82rem;margin-top:4px">Part paid ${peso(x.amount)}${x.at?.toDate?` · ${esc(x.at.toDate().toLocaleDateString("en-PH",{month:"short",day:"numeric"}))}`:""} <button class="btn ghost small" type="button" data-att-undo="${esc(x.id)}" style="padding:1px 8px">Undo</button></div>`).join("")}</td></tr>`).join("")
+      ||`<tr><td colspan="5" class="muted">No duties in ${esc(p.label)}${attStaff?" for this staff member":""}.</td></tr>`}</tbody></table></div>
+  </div>
+  ${sec("duties",`Duties (${inP.length})${attStaff?` · ${esc(staffOpts.find(o=>o.id===attStaff)?.name||"")}`:""}`,`
+    <div class="tablewrap"><table class="orders"><thead><tr><th>Date</th><th>Staff</th><th>Time in</th><th>Time out</th><th class="n">Hours</th><th class="n">Pay</th><th></th></tr></thead><tbody>
+    ${inP.map(d=>{ const a=dms(d.inAt), b=dms(d.outAt);
+      return `<tr><td>${a?esc(new Date(a).toLocaleDateString("en-PH",{weekday:"short",month:"short",day:"numeric"})):""}${a!=null&&a<p.from?`<div class="muted" style="font-size:.8rem">From ${esc(halfMonth(new Date(a)).label)}${d.paidAt?"":", not paid"}</div>`:""}</td><td>${esc(d.name)}</td><td>${esc(hmOf(a))}</td>
+      <td>${b?esc(hmOf(b))+(b-a>86400000?` <span class="muted">(${esc(new Date(b).toLocaleDateString("en-PH",{month:"short",day:"numeric"}))})</span>`:""):d.byOwner?`<span class="muted">No time out</span>`:`<span class="pill work">On duty</span>`}${d.byOwner?` <span class="muted">(added by owner)</span>`:d.outByName==="Owner"?` <span class="muted">(set by owner)</span>`:""}</td>
+      <td class="n">${a&&b?((b-a)/3600000).toFixed(1):""}</td><td class="n">${peso(d.rate||0)}${d.paidAt?` <span class="pill go">Paid</span>`:""}</td>
+      <td><div class="btnrow">${b?"":`<button class="btn ghost small" type="button" data-att-out="${esc(d.id)}">Set time out</button>`}<button class="btn ghost small" type="button" data-att-del="${esc(d.id)}">Delete</button></div></td></tr>`; }).join("")
+      ||`<tr><td colspan="7" class="muted">None.</td></tr>`}</tbody></table></div>
+`,attOpen.has("duties")||!!attStaff)}
+  ${crew.length?sec("record","+ Record a duty",`
+    <form id="dutyForm" novalidate style="margin-top:8px;display:grid;gap:8px">
+      <p class="muted" style="margin:0;font-size:.85rem">For a past day or a duty nobody scanned. With <b>To date</b>: one duty for every day.</p>
+      <div class="btnrow" style="align-items:end">
+        <label class="f" for="du-crew">Staff<select id="du-crew" style="width:auto">${crew.map(c=>`<option value="${esc(c.id)}"${c.id===attStaff?" selected":""}>${esc(c.name)} (${peso(c.rate)})</option>`).join("")}</select></label>
+        <label class="f" for="du-date">Date<input type="date" id="du-date" value="${todayStr()}" max="${todayStr()}"></label>
+        <label class="f" for="du-to">To date <small class="muted">(optional)</small><input type="date" id="du-to" max="${todayStr()}"></label>
+        <label class="f" for="du-in">Time in<input type="time" id="du-in" value="05:00"></label>
+        <label class="f" for="du-out">Time out <small class="muted">(optional)</small><input type="time" id="du-out" value="17:00"></label>
+        <label class="f" for="du-rate">Pay (₱) <small class="muted">(blank: their pay)</small><input type="number" id="du-rate" inputmode="numeric" min="0" step="1" style="width:120px"></label>
+        <button class="btn" type="submit">Record duty</button></div></form>`,attOpen.has("record")):""}
+  ${sec("staff",`Staff, pay and QR cards (${crew.length})`,`
+    <div class="btnrow" style="justify-content:flex-end;margin-top:8px">${crew.length?`<button class="btn small" type="button" data-att-cards="all">Print all QR cards</button>`:""}</div>
     <div class="tablewrap"><table class="orders"><thead><tr><th>Name</th><th>Pay per duty</th><th>QR card</th><th></th></tr></thead><tbody>
     ${crew.map(c=>`<tr><td><b>${esc(c.name)}</b></td>
       <td><form class="btnrow" data-rateform="${esc(c.id)}" style="flex-wrap:nowrap"><input type="number" inputmode="numeric" min="0" step="1" value="${c.rate}" aria-label="Pay per duty for ${esc(c.name)}" style="width:110px">
@@ -972,46 +1010,10 @@ function renderAttendance(){
       <label class="f" for="cr-name">Name<input id="cr-name" maxlength="60" placeholder="e.g. Ana Cruz"></label>
       <label class="f" for="cr-rate">Pay per duty (₱)<input id="cr-rate" type="number" inputmode="numeric" min="0" step="1" placeholder="e.g. 400" style="width:130px"></label>
       <button class="btn" type="submit">Add staff</button></form>
-  </div>
-  <div class="card" style="margin-top:12px">
-    <div class="toolbar" style="justify-content:space-between"><h2 style="color:var(--brand-deep);font-size:1.2rem">Pay</h2>
-      <div class="btnrow"><select id="att-staff" aria-label="Show staff" style="width:auto"><option value="">All staff</option>${staffOpts.map(o=>`<option value="${esc(o.id)}"${o.id===attStaff?" selected":""}>${esc(o.name)}</option>`).join("")}</select>
-        <select id="att-period" aria-label="Pay period" style="width:auto">${ps.map(x=>`<option value="${x.key}"${x.key===p.key?" selected":""}>${esc(x.label)}</option>`).join("")}</select></div></div>
-    <div class="stats" style="margin-top:8px">
-      <div class="stat"><b>${tot.count}</b><span>Duties</span></div>
-      <div class="stat"><b>${peso(tot.pay)}</b><span>Total pay</span></div>
-      <div class="stat"><b>${peso(tot.paid)}</b><span>Paid</span></div>
-      <div class="stat"><b>${peso(tot.pay-tot.paid)}</b><span>Still to pay</span></div>
-    </div>
-    ${(()=>{ const old=duties.filter(x=>x.paidAt && !x.paidLedger), sum=old.reduce((t,x)=>t+(x.rate||0),0);
-      return old.length?`<p class="flag" style="margin:10px 0 0">${old.length} dut${old.length===1?"y was":"ies were"} marked paid before pay was taken from savings (${peso(sum)}). <button class="btn small" type="button" data-att-oldpay="1">Take ${peso(sum)} from savings</button></p>`:""; })()}
-    <p class="muted" style="margin:8px 0 0;font-size:.85rem"><b>Mark paid</b> also takes the amount from <b>Savings</b> as a Salaries expense.</p>
-    <div class="tablewrap"><table class="orders"><thead><tr><th>Staff</th><th class="n">Duties</th><th class="n">Pay</th><th class="n">Still to pay</th><th></th></tr></thead><tbody>
-    ${groups.map(g=>`<tr><td><b>${esc(g.name)}</b></td><td class="n">${g.count}</td><td class="n">${peso(g.pay)}</td><td class="n">${peso(g.pay-g.paid)}</td>
-      <td>${g.pay-g.paid>0?`<div class="btnrow"><button class="btn ghost small" type="button" data-att-part="${esc(g.id)}">Pay part</button><button class="btn small" type="button" data-att-pay="${esc(g.id)}">Mark paid</button></div>`:`<span class="pill go">Paid</span>`}
-        ${g.parts.map(x=>`<div class="muted" style="font-size:.82rem;margin-top:4px">Part paid ${peso(x.amount)}${x.at?.toDate?` · ${esc(x.at.toDate().toLocaleDateString("en-PH",{month:"short",day:"numeric"}))}`:""} <button class="btn ghost small" type="button" data-att-undo="${esc(x.id)}" style="padding:1px 8px">Undo</button></div>`).join("")}</td></tr>`).join("")
-      ||`<tr><td colspan="5" class="muted">No duties in ${esc(p.label)}${attStaff?" for this staff member":""}.</td></tr>`}</tbody></table></div>
-    ${crew.length?`<form id="dutyForm" novalidate style="margin-top:14px;display:grid;gap:8px;border-top:2px dashed var(--line);padding-top:10px">
-      <h3 style="margin:0">Record a duty</h3>
-      <p class="muted" style="margin:0;font-size:.85rem">For a past day, or a duty nobody scanned. It's added to the pay of its period. Fill in <b>To date</b> to record one duty for every day from Date to To date.</p>
-      <div class="btnrow" style="align-items:end">
-        <label class="f" for="du-crew">Staff<select id="du-crew" style="width:auto">${crew.map(c=>`<option value="${esc(c.id)}"${c.id===attStaff?" selected":""}>${esc(c.name)} (${peso(c.rate)})</option>`).join("")}</select></label>
-        <label class="f" for="du-date">Date<input type="date" id="du-date" value="${todayStr()}" max="${todayStr()}"></label>
-        <label class="f" for="du-to">To date <small class="muted">(optional)</small><input type="date" id="du-to" max="${todayStr()}"></label>
-        <label class="f" for="du-in">Time in<input type="time" id="du-in" value="05:00"></label>
-        <label class="f" for="du-out">Time out <small class="muted">(optional)</small><input type="time" id="du-out" value="17:00"></label>
-        <label class="f" for="du-rate">Pay (₱) <small class="muted">(blank: their pay)</small><input type="number" id="du-rate" inputmode="numeric" min="0" step="1" style="width:120px"></label>
-        <button class="btn" type="submit">Record duty</button></div></form>`:""}
-    <h3 style="margin:14px 0 6px">Duties in ${esc(p.label)}${attStaff?` · ${esc(staffOpts.find(o=>o.id===attStaff)?.name||"")}`:""}</h3>
-    <div class="tablewrap"><table class="orders"><thead><tr><th>Date</th><th>Staff</th><th>Time in</th><th>Time out</th><th class="n">Hours</th><th class="n">Pay</th><th></th></tr></thead><tbody>
-    ${inP.map(d=>{ const a=dms(d.inAt), b=dms(d.outAt);
-      return `<tr><td>${a?esc(new Date(a).toLocaleDateString("en-PH",{weekday:"short",month:"short",day:"numeric"})):""}${a!=null&&a<p.from?`<div class="muted" style="font-size:.8rem">From ${esc(halfMonth(new Date(a)).label)}${d.paidAt?"":", not paid"}</div>`:""}</td><td>${esc(d.name)}</td><td>${esc(hmOf(a))}</td>
-      <td>${b?esc(hmOf(b))+(b-a>86400000?` <span class="muted">(${esc(new Date(b).toLocaleDateString("en-PH",{month:"short",day:"numeric"}))})</span>`:""):d.byOwner?`<span class="muted">No time out</span>`:`<span class="pill work">On duty</span>`}${d.byOwner?` <span class="muted">(added by owner)</span>`:d.outByName==="Owner"?` <span class="muted">(set by owner)</span>`:""}</td>
-      <td class="n">${a&&b?((b-a)/3600000).toFixed(1):""}</td><td class="n">${peso(d.rate||0)}${d.paidAt?` <span class="pill go">Paid</span>`:""}</td>
-      <td><div class="btnrow">${b?"":`<button class="btn ghost small" type="button" data-att-out="${esc(d.id)}">Set time out</button>`}<button class="btn ghost small" type="button" data-att-del="${esc(d.id)}">Delete</button></div></td></tr>`; }).join("")
-      ||`<tr><td colspan="7" class="muted">None.</td></tr>`}</tbody></table></div>
-  </div>`;
+`,attOpen.has("staff")||!crew.length)}`;
 }
+// which folded sections are open (kept when the page redraws; attOpen is declared at the top)
+document.addEventListener("toggle",e=>{ const d=e.target; if(!d?.dataset?.attSec) return; if(d.open) attOpen.add(d.dataset.attSec); else attOpen.delete(d.dataset.attSec); },true);
 // QR cards to print: the shop's name, the staff member's name, the QR and the code under it
 // Paying a staff member: their duties are marked paid and the amount is taken from the savings book
 // as a Salaries expense, in one save. list: duties of one staff member (some may already be paid).
