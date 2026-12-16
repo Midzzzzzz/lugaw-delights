@@ -69,7 +69,7 @@
     <!-- Two tabs, so the refill list never pushes the orders to cook down the screen -->
     <div class="tabs" id="kTabs" role="tablist">
       <button type="button" role="tab" data-ktab="cook" class="on" aria-selected="true">To cook <span class="count" id="kCountTab">0</span></button>
-      <button type="button" role="tab" data-ktab="refill" aria-selected="false">Refill <span class="count" id="rCountTab"></span></button>
+      <button type="button" role="tab" data-ktab="refill" aria-selected="false" hidden>Refill <span class="count" id="rCountTab"></span></button>
       <button type="button" role="tab" data-ktab="pre" aria-selected="false">Pre-orders <span class="count" id="pCountTab"></span></button>
     </div>
     <div id="cookPane">
@@ -251,7 +251,7 @@ function watchRefill(){
   return ()=>{ a(); m(); o(); b(); stopInvOrders?.(); stopInvOrders=null; invSince=null; };
 }
 // ---------- Tabs: To cook | Refill | Pre-orders ----------
-let kTab=(()=>{ try{ const t=localStorage.getItem("ld_ktab"); return ["refill","pre"].includes(t)?t:"cook"; }catch(_){ return "cook"; } })();
+let kTab=(()=>{ try{ const t=localStorage.getItem("ld_ktab"); return t==="pre"?t:"cook"; }catch(_){ return "cook"; } })();
 function showTab(t){
   kTab=t; try{ localStorage.setItem("ld_ktab",t); }catch(_){}
   $("#cookPane").hidden=t!=="cook"; $("#refillPane").hidden=t!=="refill"; $("#prePane").hidden=t!=="pre";

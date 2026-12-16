@@ -321,7 +321,8 @@ function start(){
   // The stock tracker (settings/inventory): what's on hand, for "N left" on the dine-in menu
   let stopCountOrders=null, countSince=null;
   subs.push(onSnapshot(doc(db,"settings","inventory"), s=>{
-    invDoc=s.exists()?s.data({serverTimestamps:"estimate"}):null; stockCount=trackerCount(invDoc);
+    // stock counting is off (owner's choice, Dec 16 2026): items go sold out only by Out of stock
+    invDoc=null; stockCount=null;
     // every order since the last refill (the board only keeps the latest 300)
     const since=stockCount?.since?.toMillis?.()??null;
     if(since!==countSince){ countSince=since; stopCountOrders?.(); stopCountOrders=null; countOrders=[];
@@ -1380,7 +1381,6 @@ function renderShift(){
   } else if(shiftForm==="close"){
     const c=shiftDraft.counted, n=c===""||c==null?null:Math.floor(Number(c)), diff=n==null?null:n-s.expected;
     form=`<div class="shift-form"><b>Close shift: count the cash in the drawer</b>
-      <p class="muted" style="margin:0;font-size:.85rem">${invDoc?"The kitchen will be asked to refill what's below standard stock.":"The owner hasn't set the standard stock yet, so the kitchen won't get a refill list."}</p>
       ${s.unpaidCount?`<p class="flag" style="margin:0">${plural(s.unpaidCount,"counter order")} not paid yet (${peso(s.unpaid)}). Collect them before closing, or they stay unpaid.</p>`:""}
       <div class="btnrow"><input type="number" inputmode="numeric" min="0" step="1" id="countedCash" value="${esc(c??"")}" placeholder="Cash counted" aria-label="Cash counted" style="max-width:170px">
         <button type="button" class="btn ghost small" data-sh="exact">Exactly ${peso(s.expected)}</button></div>

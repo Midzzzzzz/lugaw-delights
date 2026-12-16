@@ -247,7 +247,10 @@ function start(){
   // (menu photos are big: loaded only when the Menu tab is opened, see watchPhotos)
   subs.push(onSnapshot(doc(db,"settings","ingredients"), s=>{ ingDoc=s.exists()?s.data():null; if(ingMsg!=="Not saved yet.") ingDraft=null; if(tab==="menu"||tab==="inventory") render(); }, ()=>{}));
   // Stock tracker and refill history
-  subs.push(onSnapshot(doc(db,"settings","inventory"), s=>{ invDoc=s.exists()?s.data({serverTimestamps:"estimate"}):null; invErr=""; if(ingMsg!=="Not saved yet.") ingDraft=null; watchInv(); if(tab==="inventory") render(); },
+  // Stock counting is off (owner's choice, Dec 16 2026): the inventory isn't used. The sold-out list it
+  // published for the customer page is cleared once (sold out now only by the sellers' Out of stock).
+  publishStock(null);
+  if(false) subs.push(onSnapshot(doc(db,"settings","inventory"), s=>{ invDoc=s.exists()?s.data({serverTimestamps:"estimate"}):null; invErr=""; if(ingMsg!=="Not saved yet.") ingDraft=null; watchInv(); if(tab==="inventory") render(); },
     e=>{ invErr="Couldn't load inventory: "+friendlyError(e); if(tab==="inventory") render(); }));
   subs.push(onSnapshot(query(collection(db,"refills"),orderBy("at","desc"),limit(30)), s=>{ refills=s.docs.map(d=>({id:d.id,...d.data({serverTimestamps:"estimate"})})); if(tab==="inventory") render(); },
     ()=>{}));
@@ -391,7 +394,7 @@ function render(force){
       ${bd.money.unpaid?ln("Not paid yet",null,peso(bd.money.unpaid),"m-unpaid"):""}
       ${ln("Total",null,peso(bd.total-bd.payOut),null,"tot")}</section>`;
   const pending=sellers.filter(s=>s.status==="pending").length+kitchen.filter(k=>k.status==="pending").length+riders.filter(r=>r.status==="pending").length;
-  $("#tabs").innerHTML=[["sales","Sales"],["orders","Orders",orders.length],["team","Staff & riders",pending],["reports","Reports",reports.filter(r=>r.status==="open").length],["shifts","Shifts",allShifts.filter(x=>!x.closedAt).length],["savings","Savings"],["attendance","Attendance",duties.filter(d=>!d.outAt&&!d.byOwner).length],["menu","Menu"],["inventory","Inventory"],["settings","Shop settings"]]
+  $("#tabs").innerHTML=[["sales","Sales"],["orders","Orders",orders.length],["team","Staff & riders",pending],["reports","Reports",reports.filter(r=>r.status==="open").length],["shifts","Shifts",allShifts.filter(x=>!x.closedAt).length],["savings","Savings"],["attendance","Attendance",duties.filter(d=>!d.outAt&&!d.byOwner).length],["menu","Menu"],["settings","Shop settings"]]
     .map(([id,l,n])=>`<button class="${tab===id?"on":""}" data-tab="${id}">${l}${n?`<span class="count">${n}</span>`:""}</button>`).join("");
   if(tab==="sales") renderSales(done);
   else if(tab==="orders") renderOrders();
