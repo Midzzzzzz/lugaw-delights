@@ -492,16 +492,16 @@ function trackCard(o){
     const flow=o.preorder?["scheduled",...(FLOW[o.mode]||FLOW.Delivery)]:FLOW[o.mode]||FLOW.Delivery, at=flow.indexOf(o.status), finished=FINAL.includes(o.status);
     const steps = o.status==="cancelled" ? `<p class="pill off" style="justify-self:start">Cancelled</p>` :
       `<ol class="steps">${flow.map((s,i)=>`<li class="${i<at||finished?"done":i===at?"now":""}"><span>${esc(s==="scheduled"&&!o.paymentConfirmed?(paymentSent(o)?"Payment sent: the shop is checking it":"Waiting for your payment"):stepLabel(o.mode,s))}</span></li>`).join("")}</ol>`;
-    const cancelNote = o.status!=="cancelled" ? "" : o.cancelledBy==="customer"
-      ? `<p style="margin:0">You cancelled this order.</p>`
+    const cancelNote = o.status!=="cancelled" ? "" : (o.cancelledBy==="customer"
+      ? `<p style="margin:0">You cancelled this order${o.cancelReason?`: <b>${esc(o.cancelReason)}</b>`:"."}</p>`
       : `<p style="margin:0">Sorry, we had to cancel this order${o.cancelReason?`: <b>${esc(o.cancelReason)}</b>`:"."}</p>
-         <p class="muted" style="margin:0;font-size:.88rem">Questions? Call or text ${esc(SHOP.phone)}.${o.payment==="GCash"?" If you already paid by GCash, please call us about your refund.":""}</p>`;
+         <p class="muted" style="margin:0;font-size:.88rem">Questions? Call or text ${esc(SHOP.phone)}.${o.payment==="GCash"?" If you already paid by GCash, please call us about your refund.":""}</p>`)+foodpandaNote();
     const doneNote = o.status==="delivered" ? `<p style="margin:0"><b>Delivered at ${fmtTime(o.deliveredAt)}.</b> Salamat po, enjoy your meal!</p>`
       : o.status==="completed" ? `<p style="margin:0"><b>Picked up.</b> Salamat po, enjoy your meal!</p>` : "";
     const rider = o.riderName && ["assigned","preparing","ready","picked_up"].includes(o.status)
       ? `<p style="margin:0">Your rider: <b>${esc(o.riderName)}</b> · <span class="num">${esc(o.riderPhone)}</span></p>` : "";
     // a pre-order whose payment was already sent is cancelled by calling the shop (it needs a refund)
-    const cancel = o.status==="new"||(o.status==="scheduled"&&!o.paymentConfirmed&&!paymentSent(o)) ? `<button class="btn ghost small" data-cancel="${o.id}">Cancel order</button>`
+    const cancel = o.status==="new"||(o.status==="scheduled"&&!o.paymentConfirmed&&!paymentSent(o)) ? cancelBtn(o.id,"Cancel order")
       : o.status==="scheduled" ? `<p class="muted" style="margin:0;font-size:.85rem">To cancel or change this pre-order, call or text ${esc(SHOP.phone)}.</p>` : "";
     const hide = finished ? `<button class="btn ghost small" data-hide="${o.id}" style="justify-self:start">Hide</button>` : "";
     return `<div style="border-top:2px dashed var(--line);padding-top:10px;display:grid;gap:6px">
@@ -561,8 +561,7 @@ function payStep(o){
       <input type="file" accept="image/*" data-shot-pick="${id}" hidden></label>
     ${d.err?`<p class="err" style="margin:0">${esc(d.err)}</p>`:""}
     ${shotDraft[o.id]?`<button class="btn big" data-shot-send="${id}">Send screenshot</button>`:""}
-    ${o.preorder?`<button class="btn ghost small" data-cancel="${id}" style="justify-self:center">Cancel this pre-order</button>`
-      :`<button class="btn ghost small" data-cancel="${id}" style="justify-self:center">Cancel this order</button>`}
+    ${cancelBtn(id,o.preorder?"Cancel this pre-order":"Cancel this order","justify-self:center")}
   </div></div>`:`<ol class="paysteps">
       <li><b>Open your GCash app</b> and choose <b>Send Money</b>.</li>
       <li>Send <b class="num">${peso(o.total)}</b> to <b class="num">${esc(SHOP.gcashNumber)}</b> (${esc(SHOP.gcashName)}).
@@ -577,8 +576,7 @@ function payStep(o){
       <input id="ps-sender-${id}" data-pay-sender="${id}" data-focus-key="ps-sender-${id}" maxlength="60" value="${esc(d.sender||o.gcashSender||"")}" placeholder="Juan D. or 0917…"></label>
     ${d.err?`<p class="err" style="margin:0">${esc(d.err)}</p>`:""}
     <button class="btn big" data-pay-send="${id}">Send reference number</button>
-    ${o.preorder?`<button class="btn ghost small" data-cancel="${id}" style="justify-self:center">Cancel this pre-order</button>`
-      :`<button class="btn ghost small" data-cancel="${id}" style="justify-self:center">Cancel this order</button>`}
+    ${cancelBtn(id,o.preorder?"Cancel this pre-order":"Cancel this order","justify-self:center")}
   </div></div>`}`;
 }
 function payBox(o){
@@ -702,12 +700,37 @@ onTrack("click", async e=>{
   const rb=e.target.closest("[data-report-back]"); if(rb){ delete reporting[rb.dataset.reportBack]; renderTrack(); return; }
   const rs=e.target.closest("[data-report-send]"); if(rs){ rs.disabled=true; await sendReport(rs.dataset.reportSend); return; }
   const h=e.target.closest("[data-hide]"); if(h){ forgetOrder(h.dataset.hide); renderTrack(); return; }
+  const cr=e.target.closest("[data-cancel-reason]"); if(cr){ const d=cancelDraft[cr.dataset.id]; if(d){ d.reason=cr.dataset.cancelReason; d.err=""; renderTrack(); } return; }
+  const cb=e.target.closest("[data-cancel-back]"); if(cb){ delete cancelDraft[cb.dataset.cancelBack]; renderTrack(); return; }
+  const cg=e.target.closest("[data-cancel-go]"); if(cg){
+    const id=cg.dataset.cancelGo, d=cancelDraft[id]; if(!d) return;
+    const reason=(d.reason==="Other"?String(d.other||"").trim().replace(/\s+/g," "):d.reason).slice(0,150);
+    if(!reason){ d.err=d.reason==="Other"?"Please type the reason.":"Please pick a reason."; renderTrack(); return; }
+    cg.disabled=true;
+    try{ await updateDoc(doc(db,"orders",id),{status:"cancelled",cancelledBy:"customer",cancelReason:reason}); delete cancelDraft[id]; }
+    catch(err){ d.err="Couldn't cancel. The shop may have started your order. Call us."; renderTrack(); }
+    return;
+  }
   const b=e.target.closest("[data-cancel]"); if(!b) return;
-  if(b.dataset.sure!=="1"){ b.dataset.sure="1"; b.textContent="Tap again to cancel"; return; }
-  b.disabled=true;
-  try{ await updateDoc(doc(db,"orders",b.dataset.cancel),{status:"cancelled",cancelledBy:"customer"}); }
-  catch(err){ b.disabled=false; b.textContent="Couldn't cancel. The shop may have started your order. Call us."; }
+  cancelDraft[b.dataset.cancel]={reason:"",other:"",err:""}; renderTrack();
 });
+// the "Other" reason is typed: kept while the order cards redraw
+document.addEventListener("input",e=>{ const id=e.target.dataset?.cancelOther; if(id&&cancelDraft[id]) cancelDraft[id].other=e.target.value; });
+
+// ---------- Cancelling: the customer says why ----------
+const CANCEL_REASONS=["Changed my mind","Ordered the wrong items","Taking too long","Delivery fee is too high","Other"];
+const cancelDraft={}; // order id -> { reason, other, err } while choosing
+function cancelBtn(id,label,style=""){
+  const d=cancelDraft[id];
+  if(!d) return `<button class="btn ghost small" data-cancel="${id}"${style?` style="${style}"`:""}>${label}</button>`;
+  return `<div class="notice" style="margin:0;display:grid;gap:8px;${style}"><b>Why are you cancelling?</b>
+    <div class="btnrow">${CANCEL_REASONS.map(r=>`<button type="button" class="chip ${d.reason===r?"on":""}" data-cancel-reason="${esc(r)}" data-id="${id}">${esc(r)}</button>`).join("")}</div>
+    ${d.reason==="Other"?`<input data-cancel-other="${id}" maxlength="150" value="${esc(d.other)}" placeholder="Type the reason" aria-label="Reason for cancelling">`:""}
+    ${d.err?`<p class="err" style="margin:0">${esc(d.err)}</p>`:""}
+    <div class="btnrow"><button type="button" class="btn small" data-cancel-go="${id}">Cancel the order</button><button type="button" class="btn ghost small" data-cancel-back="${id}">Keep my order</button></div></div>`;
+}
+// After a cancelled order: Lugaw Delights is on Foodpanda too
+const foodpandaNote=()=>`<div class="notice" style="margin:0">You can also order <b>${esc(SHOP.name)}</b> on <b>Foodpanda</b>: search “${esc(SHOP.name)}” in the Foodpanda app.</div>`;
 
 // ---------- Place order ----------
 function showErr(m){ $("#err").textContent=m; $("#err").hidden=!m; }

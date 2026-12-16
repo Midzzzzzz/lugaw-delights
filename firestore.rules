@@ -829,9 +829,11 @@ service cloud.firestore {
         // Customer cancels before the shop accepts the order (a scheduled pre-order: until it's paid)
         || (signedIn() && resource.data.customerUid == uid()
             && (resource.data.status == 'new' || (resource.data.status == 'scheduled' && resource.data.get('paymentConfirmed', false) != true))
-            && changed().hasOnly(['status','cancelledBy'])
+            && changed().hasOnly(['status','cancelledBy','cancelReason'])
             && request.resource.data.status == 'cancelled'
-            && request.resource.data.cancelledBy == 'customer')
+            && request.resource.data.cancelledBy == 'customer'
+            // why (asked on the customer page; older apps don't send one)
+            && (!('cancelReason' in request.resource.data) || (str(request.resource.data.cancelReason, 150) && request.resource.data.cancelReason.size() > 0)))
 
         // Customer sends their GCash reference number so the seller can match the
         // payment. They can fix a typo until the seller confirms the payment.
