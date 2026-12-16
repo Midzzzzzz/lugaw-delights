@@ -141,7 +141,8 @@ import { collection, doc, getDoc, getDocs, setDoc, onSnapshot, updateDoc, writeB
 import { compressPhoto } from "./common.js";
 import { preorderItems, PREORDER_DAYS, preorderWhen, PREORDER_PAY_MINUTES, paymentSent, paymentRejected } from "./common.js";
 import { auth, db, isConfigured, SHOP, MENU, ITEMS, shortItem, servingsLeft, MAX_LINES, MAX_QTY, REPORT_REASONS, phoneKey, DELIVERY_ZONES, ZONES, zoneLabel, peso, esc, STATUS, FLOW, stepLabel, calcTotals, boxRow, itemsHTML, fmtTime, orderCode, friendlyError, setupNotice } from "./common.js";
-import { notify, setupAlerts, statusLabel } from "./common.js";
+import { notify, setupAlerts, statusLabel, inApp } from "./common.js";
+import { call } from "./fb/core.js";
 setupAlerts();
 
 const $ = s => document.querySelector(s);
@@ -198,6 +199,33 @@ function renderCtlIn(el,id){
                    : `<button type="button" class="btn" data-d="1">Add</button>`;
 }
 MENU.forEach(c=>c.items.forEach(([id])=>renderCtl(id))); // sold-out items aren't on the menu
+
+// ---------- Analytics (owner dashboard → Analytics) ----------
+// Once a day per phone: that someone opened the page, where they came from and the kind of device;
+// and once a day when they first add something to the cart. The server adds the approximate city.
+const visitSource=()=>{
+  const q=new URLSearchParams(location.search).get("src"); if(q) return q.slice(0,40);
+  if(inApp()) return "App";
+  if(/FBAN|FBAV|FB_IAB|Messenger/i.test(navigator.userAgent)) return "Facebook";
+  if(/Instagram/i.test(navigator.userAgent)) return "Instagram";
+  let h=""; try{ h=document.referrer?new URL(document.referrer).hostname.replace(/^www\./,""):""; }catch(_){}
+  if(!h || h===location.hostname.replace(/^www\./,"")) return "Direct / QR";
+  if(/facebook|fb\.|messenger/.test(h)) return "Facebook";
+  if(/instagram/.test(h)) return "Instagram";
+  if(/google/.test(h)) return "Google";
+  if(/tiktok/.test(h)) return "TikTok";
+  return h.slice(0,40);
+};
+const visitDevice=()=>inApp()?"app":/iPad|Tablet|Android(?!.*Mobile)/i.test(navigator.userAgent)?"tablet":/Mobi|Android|iPhone/i.test(navigator.userAgent)?"phone":"computer";
+function track(kind){
+  try{
+    const day=new Date().toDateString(); if(localStorage.getItem("ld_t_"+kind)===day) return; // once a day
+    let vid=localStorage.getItem("ld_vid"); if(!vid){ vid=Array.from(crypto.getRandomValues(new Uint8Array(12)),b=>"abcdefghijklmnopqrstuvwxyz0123456789"[b%36]).join(""); localStorage.setItem("ld_vid",vid); }
+    localStorage.setItem("ld_t_"+kind,day);
+    call(db.app,"visit",{kind,vid,src:visitSource(),dev:visitDevice()}).catch(()=>{});
+  }catch(_){}
+}
+track("visit");
 $("#menu").addEventListener("click", e=>{
   const b=e.target.closest("button[data-d]"); if(!b) return;
   const id=b.closest(".ctl").dataset.id, q=(cart[id]||0)+ +b.dataset.d;
@@ -209,6 +237,7 @@ $("#menu").addEventListener("click", e=>{
   // pre-orders (platters, packages) and the regular menu go in separate orders
   if(+b.dataset.d>0 && !cart[id]){ const m=mixProblem(id); if(m){ showErr(m); return itemNote(b.closest(".item"),m); } }
   showErr("");
+  if(+b.dataset.d>0) track("cart"); // analytics: added something to the cart (once a day)
   if(q>0) cart[id]=q; else delete cart[id];
   renderCtl(id); renderCart();
 });

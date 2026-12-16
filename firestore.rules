@@ -443,6 +443,16 @@ service cloud.firestore {
         && request.resource.data.at == request.time && request.resource.data.by == uid();
     }
 
+    // Customer page analytics (owner.html → Analytics): saved by the server itself (server/lib/Visits.php),
+    // never from a page; only the owner reads them. ipcity: the server's remembered city lookups.
+    match /visits/{visitId} {
+      allow read: if isAdmin();
+      allow write: if false;
+    }
+    match /ipcity/{key} {
+      allow read, write: if false;
+    }
+
     match /ledger/{entryId} {
       allow read, delete: if isAdmin();
       allow create: if isAdmin()

@@ -394,7 +394,7 @@ function render(force){
       ${bd.money.unpaid?ln("Not paid yet",null,peso(bd.money.unpaid),"m-unpaid"):""}
       ${ln("Total",null,peso(bd.total-bd.payOut),null,"tot")}</section>`;
   const pending=sellers.filter(s=>s.status==="pending").length+kitchen.filter(k=>k.status==="pending").length+riders.filter(r=>r.status==="pending").length;
-  $("#tabs").innerHTML=[["sales","Sales"],["orders","Orders",orders.length],["team","Staff & riders",pending],["reports","Reports",reports.filter(r=>r.status==="open").length],["shifts","Shifts",allShifts.filter(x=>!x.closedAt).length],["savings","Savings"],["attendance","Attendance",duties.filter(d=>!d.outAt&&!d.byOwner).length],["menu","Menu"],["settings","Shop settings"]]
+  $("#tabs").innerHTML=[["sales","Sales"],["analytics","Analytics"],["orders","Orders",orders.length],["team","Staff & riders",pending],["reports","Reports",reports.filter(r=>r.status==="open").length],["shifts","Shifts",allShifts.filter(x=>!x.closedAt).length],["savings","Savings"],["attendance","Attendance",duties.filter(d=>!d.outAt&&!d.byOwner).length],["menu","Menu"],["settings","Shop settings"]]
     .map(([id,l,n])=>`<button class="${tab===id?"on":""}" data-tab="${id}">${l}${n?`<span class="count">${n}</span>`:""}</button>`).join("");
   if(tab==="sales") renderSales(done);
   else if(tab==="orders") renderOrders();
@@ -402,6 +402,7 @@ function render(force){
   else if(tab==="reports") renderReports();
   else if(tab==="savings") renderSavings();
   else if(tab==="attendance") renderAttendance();
+  else if(tab==="analytics") renderAnalytics();
   else if(tab==="shifts") renderShifts();
   else if(tab==="menu"){ watchPhotos(); renderMenu(); }
   else if(tab==="inventory") renderInventory();
@@ -878,6 +879,51 @@ const dms=t=>t?.toMillis?.()??null;
 const inPayPeriod=(d,p)=>{ const t=dms(d.inAt)??Date.now(); return (t>=p.from && t<p.to) || (t<p.from && !d.paidAt); };
 const sameDate=(a,b)=>a!=null&&b!=null&&new Date(a).toDateString()===new Date(b).toDateString();
 const hmOf=t=>t==null?"":new Date(t).toLocaleTimeString("en-PH",{hour:"numeric",minute:"2-digit"});
+// ---------- Analytics ----------
+// Customer page visits (saved by the server once a day per phone, with the approximate city), the
+// first item added to the cart, and the online orders (delivery and pickup) of the days chosen.
+// Loaded when the tab is opened (and with Refresh), not kept live.
+let anaRange="7", anaData=null, anaLoading=false, anaErr="";
+async function loadAnalytics(){
+  if(anaLoading) return; anaLoading=true; anaErr="";
+  const want=anaRange, from=new Date(); from.setHours(0,0,0,0); from.setDate(from.getDate()-(+want-1));
+  try{
+    const [v,o]=await Promise.all([getDocs(query(collection(db,"visits"),where("at",">=",Timestamp.fromDate(from)))),
+      getDocs(query(collection(db,"orders"),where("createdAt",">=",Timestamp.fromDate(from))))]);
+    anaData={range:want, at:Date.now(), visits:v.docs.map(d=>d.data()),
+      orders:o.docs.map(d=>d.data()).filter(x=>!x.manual && x.mode!=="Dine-in" && x.status!=="cancelled")}; // placed on the customer page
+  }catch(x){ anaErr="Couldn't load the analytics: "+friendlyError(x); }
+  anaLoading=false; if(tab==="analytics") render(true);
+}
+function renderAnalytics(){
+  const ranges=[["1","Today"],["7","Last 7 days"],["30","Last 30 days"]];
+  const head=`<div class="toolbar" style="margin-top:12px;justify-content:space-between"><div class="btnrow">${ranges.map(([k,l])=>`<button class="chip ${anaRange===k?"on":""}" data-ana-range="${k}">${l}</button>`).join("")}</div>
+    <button class="btn ghost small" type="button" data-ana-refresh>Refresh</button></div>`;
+  if(anaErr){ $("#view").innerHTML=head+`<div class="flag" style="margin-top:12px">${esc(anaErr)}</div>`; return; }
+  if(!anaData || anaData.range!==anaRange){ loadAnalytics(); $("#view").innerHTML=head+`<p class="muted" style="margin-top:12px">Loading…</p>`; return; }
+  const vis=anaData.visits.filter(v=>v.kind==="visit"), people=new Set(vis.map(v=>v.vid)).size;
+  const carts=new Set(anaData.visits.filter(v=>v.kind==="cart").map(v=>v.vid)).size, ords=anaData.orders;
+  const count=(list,key)=>{ const m=new Map(); list.forEach(x=>{ const k=key(x); m.set(k,(m.get(k)||0)+1); }); return [...m.entries()].sort((a,b)=>b[1]-a[1]); };
+  const pct=(n,of)=>of?Math.round(n/of*100)+"%":"—";
+  const table=(title,rows,unit,note="")=>{ const max=Math.max(1,...rows.map(r=>r[1]));
+    return `<section class="card" style="margin-top:12px"><h2 style="color:var(--brand-deep);font-size:1.1rem;margin:0">${title}</h2>${note?`<p class="muted" style="margin:4px 0 0;font-size:.85rem">${note}</p>`:""}
+      <div class="tablewrap"><table class="orders"><tbody>${rows.slice(0,15).map(([k,n])=>`<tr><td>${esc(k)}</td><td class="n">${n} ${unit}${n===1?"":"s"}</td><td class="n">${pct(n,rows.reduce((t,r)=>t+r[1],0))}</td>
+        <td style="width:35%"><div class="bar" style="width:${Math.round(n/max*100)}%"></div></td></tr>`).join("")||`<tr><td class="muted">Nothing yet.</td></tr>`}</tbody></table></div></section>`; };
+  const DEV={phone:"Phone (browser)",tablet:"Tablet",computer:"Computer",app:"Lugaw Delights app"};
+  $("#view").innerHTML=head+`<div class="stats" style="margin-top:12px">
+      <div class="stat"><b>${people}</b><span>People who opened the order page</span></div>
+      <div class="stat"><b>${carts}</b><span>Added something to the cart (${pct(carts,people)})</span></div>
+      <div class="stat"><b>${ords.length}</b><span>Online orders (${pct(ords.length,people)} of visitors)</span></div>
+    </div>
+    ${table("Where they came from",count(vis,v=>v.src||"Direct / QR"),"visit","“Direct / QR”: typed the address, a saved link, or scanned the QR poster.")}
+    ${table("Where visitors are",count(vis,v=>v.city?[v.city,v.region].filter(Boolean).join(", "):"Unknown"),"visit","Approximate, from their internet connection: often the internet provider's city, not the exact place.")}
+    ${table("Delivery orders by barangay",count(ords.filter(o=>o.mode==="Delivery"),o=>o.zoneName||"Unknown"),"order",`Exact, from the barangay chosen in the order. Pickup orders: ${ords.filter(o=>o.mode==="Pickup").length}.`)}
+    ${table("Devices",count(vis,v=>DEV[v.dev]||v.dev||"Unknown"),"visit")}
+    <p class="muted" style="font-size:.8rem;margin:10px 0 0">Counted from Dec 16, 2026. One visit per phone a day. Updated ${esc(new Date(anaData.at).toLocaleTimeString("en-PH",{hour:"numeric",minute:"2-digit"}))}.</p>`;
+}
+$("#view").addEventListener("click",e=>{ if(tab!=="analytics") return;
+  const r=e.target.closest("[data-ana-range]"); if(r){ anaRange=r.dataset.anaRange; render(true); return; }
+  if(e.target.closest("[data-ana-refresh]")){ anaData=null; render(true); } });
 function renderAttendance(){
   const ps=payPeriods(), p=ps.find(x=>x.key===attPeriod)||ps[0]; attPeriod=p.key;
   // the staff filter: one staff member's duties and pay only ("" = everyone)

@@ -5,6 +5,7 @@ declare(strict_types=1);
 require __DIR__ . '/lib/Rules.php';
 require __DIR__ . '/lib/Store.php';
 require __DIR__ . '/lib/Auth.php';
+require __DIR__ . '/lib/Visits.php';
 
 // Settings: lugaw-config.php above the website folder (keeps the database password out of reach),
 // or config.php here (protected by .htaccess), or the LUGAW_CONFIG environment variable.
@@ -79,6 +80,11 @@ try {
     case 'auth.setLogin': $auth->setLoginFor($token, $in->uid ?? '', $in->username ?? null, $in->password ?? null); reply(['ok' => true]);
     case 'auth.usernames': reply(['usernames' => (object)$auth->usernames($token)]);
     case 'auth.resetDone': $auth->finishReset($in->token ?? '', $in->password ?? ''); reply(['ok' => true]);
+
+    // Customer page analytics: a visit, or the first item added to the cart (lib/Visits.php)
+    case 'visit':
+      $ip = !empty($cfg['behind_proxy']) ? trim(explode(',', $_SERVER['HTTP_X_FORWARDED_FOR'] ?? '')[0]) : '';
+      reply(['ok' => Visits::record($db, $rules, $cfg, $in, $ip !== '' ? $ip : ($_SERVER['REMOTE_ADDR'] ?? ''))]);
 
     case 'get': reply($store->get((string)($in->path ?? '')));
     case 'query': reply(['docs' => $store->query($in->q ?? new stdClass)]);
