@@ -1145,6 +1145,27 @@ function renderAnalytics(){
       <div class="stat"><b>${carts}</b><span>Added something to the cart (${pct(carts,people)})</span></div>
       <div class="stat"><b>${ords.length}</b><span>Online orders${anaSpan(anaRange).from!=null&&anaSpan(anaRange).from>=new Date(ANA_START+"T00:00")?` (${pct(ords.length,people)} of visitors)`:""}</span></div>
     </div>
+    ${(()=>{ // the best time: when the most customers buy (all sales, by the hour and day the order was made)
+      const sold=anaData.sold; if(!sold.length) return "";
+      const today=ymd(businessDate(new Date())), hrs=Array.from({length:24},()=>({n:0,amt:0})), dn=Array.from({length:7},()=>({n:0,amt:0,days:new Set()}));
+      sold.forEach(o=>{ const t=o.createdAt?.toMillis?.(); if(t==null) return; const d=new Date(t), b=businessDate(d), a=shopAmount(o);
+        hrs[d.getHours()].n++; hrs[d.getHours()].amt+=a;
+        if(ymd(b)!==today){ dn[b.getDay()].n++; dn[b.getDay()].amt+=a; dn[b.getDay()].days.add(ymd(b)); } }); // today isn't over: not in the days
+      const lab=h=>new Date(2000,0,1,h%24).toLocaleTimeString("en-PH",{hour:"numeric"});
+      const top=[...hrs.keys()].sort((x,y)=>hrs[y].n-hrs[x].n||hrs[y].amt-hrs[x].amt).slice(0,3).filter(h=>hrs[h].n);
+      const win=[...hrs.keys()].map(h=>({h,n:hrs[h].n+hrs[(h+1)%24].n+hrs[(h+2)%24].n})).sort((x,y)=>y.n-x.n)[0];
+      const total=sold.length, share=n=>Math.round(n/total*100)+"%";
+      const DAYS=["Sunday","Monday","Tuesday","Wednesday","Thursday","Friday","Saturday"];
+      const days=[...dn.keys()].filter(i=>dn[i].days.size).map(i=>({i,avg:dn[i].n/dn[i].days.size,amt:dn[i].amt/dn[i].days.size})).sort((x,y)=>y.avg-x.avg);
+      const quiet=[...hrs.keys()].sort((x,y)=>hrs[x].n-hrs[y].n).slice(0,3).sort((x,y)=>x-y);
+      return `<section class="card" style="margin-top:12px;border:2px solid var(--brand)"><h2 style="color:var(--brand-deep);font-size:1.1rem;margin:0">Best time</h2>
+        <p class="muted" style="margin:4px 0 8px;font-size:.85rem">When the most customers buy, from ${plural(total,"order")} (all sales).</p>
+        <div class="totals" style="max-width:520px">
+          <div class="grand"><span>Busiest 3 hours</span><span>${lab(win.h)} – ${lab(win.h+3)}</span></div><small class="muted">${plural(win.n,"order")}, ${share(win.n)} of all</small>
+          <div><span>Busiest hours</span><span>${top.map(h=>`${lab(h)} – ${lab(h+1)}`).join(", ")}</span></div>
+          ${days.length?`<div><span>Busiest day</span><span>${DAYS[days[0].i]} <small class="muted">(${days[0].avg.toFixed(1)} orders, ${peso(Math.round(days[0].amt))} a day)</small></span></div>`:""}
+          ${days.length>1?`<div><span>Slowest day</span><span>${DAYS[days[days.length-1].i]} <small class="muted">(${days[days.length-1].avg.toFixed(1)} orders a day)</small></span></div>`:""}
+          <div><span>Quietest hours</span><span>${quiet.map(h=>`${lab(h)} – ${lab(h+1)}`).join(", ")}</span></div></div></section>`; })()}
     ${table("Where they came from",count(vis,v=>v.src||"Direct / QR"),"visit","Direct / QR: typed the address, a saved link or the QR poster.")}
     ${table("Where visitors are",count(vis,v=>v.city?[v.city,v.region].filter(Boolean).join(", "):"Unknown"),"visit","Approximate (from their internet connection).")}
     ${table("Delivery orders by barangay",count(ords.filter(o=>o.mode==="Delivery"),o=>o.zoneName||"Unknown"),"order",`Pickup orders: ${ords.filter(o=>o.mode==="Pickup").length}.`)}
