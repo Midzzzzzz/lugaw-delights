@@ -472,10 +472,14 @@ service cloud.firestore {
     match /bizCosts/{id} {
       allow read: if isAdmin();
       allow write: if isAdmin() && id == 'main'
-        && request.resource.data.keys().hasOnly(['rentWeekly','utilitiesMonthly','gasAmount','gasDays','ingPct','updatedAt'])
-        && amount(request.resource.data.rentWeekly) && amount(request.resource.data.utilitiesMonthly)
-        && amount(request.resource.data.gasAmount) && request.resource.data.gasDays is int && request.resource.data.gasDays >= 1 && request.resource.data.gasDays <= 90
-        && request.resource.data.ingPct is int && request.resource.data.ingPct >= 0 && request.resource.data.ingPct <= 90
+        && request.resource.data.keys().hasOnly(['rentWeekly','utilitiesMonthly','gasAmount','gasDays','ingPct','fixed','updatedAt'])
+        // fixed: the fixed expenses (Shop settings), [{ name, amount, per: week | month | days, days }]
+        && (!('fixed' in request.resource.data) || (request.resource.data.fixed is list && request.resource.data.fixed.size() <= 30))
+        && (!('rentWeekly' in request.resource.data) || amount(request.resource.data.rentWeekly))
+        && (!('utilitiesMonthly' in request.resource.data) || amount(request.resource.data.utilitiesMonthly))
+        && (!('gasAmount' in request.resource.data) || amount(request.resource.data.gasAmount))
+        && (!('gasDays' in request.resource.data) || (request.resource.data.gasDays is int && request.resource.data.gasDays >= 1 && request.resource.data.gasDays <= 90))
+        && (!('ingPct' in request.resource.data) || (request.resource.data.ingPct is int && request.resource.data.ingPct >= 0 && request.resource.data.ingPct <= 90))
         && request.resource.data.updatedAt == request.time;
     }
 
