@@ -185,6 +185,7 @@ $("#create").onclick=async()=>{ lerr();
 
 function start(){
   subs.push(onSnapshot(doc(db,"savingsSplit","offset"), s=>{ splitOffset=s.exists()?s.data():null; if(tab==="savings") render(); }, ()=>{}));
+  subs.push(onSnapshot(doc(db,"bizCosts","main"), s=>{ bizCosts=s.exists()?s.data():null; if(tab==="profit") render(); }, ()=>{}));
   subs.push(onSnapshot(query(collection(db,"staffPays"),where("applied","==",false)), s=>{ staffPays=s.docs.map(d=>({id:d.id,...d.data()})); if(tab==="attendance") render(); }, ()=>{}));
   // Staff attendance: the staff list and the duties of the last year (pay is per duty)
   subs.push(onSnapshot(collection(db,"crew"), s=>{ crew=s.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>a.name.localeCompare(b.name)); attErr=""; render(); },
@@ -884,6 +885,7 @@ const hmOf=t=>t==null?"":new Date(t).toLocaleTimeString("en-PH",{hour:"numeric",
 // A month's real profit: all sales − pay outs from the drawer ± cash over / short − stocks bought (with
 // the half of the sales kept for stocks, recorded in stockBuys) − the expenses paid from the savings
 // (rent, utilities, salaries…). Also how the half kept for stocks compares with what was spent on stocks.
+let bizCosts=null; // bizCosts/main: rent, utilities, gas, ingredients % (for the break-even)
 let profMonth=todayStr().slice(0,7), profData=null, profLoading=false, profErr="", profMsg="";
 async function loadProfit(){
   if(profLoading) return; profLoading=true; profErr="";
@@ -904,6 +906,45 @@ async function loadProfit(){
   }catch(x){ profErr="Couldn't load: "+friendlyError(x); }
   profLoading=false; if(tab==="profit") render(true);
 }
+// Break-even: what a day costs (rent, utilities, gas, the salaries of the month's duties) and the sales
+// needed a day to cover it after the ingredients (their share: from the stocks recorded, else the estimate)
+function breakEvenHTML(P,sales,stocks){
+  const c=bizCosts||{}, today=new Date(), a=new Date(profMonth+"-01T00:00"), b=new Date(a.getFullYear(),a.getMonth()+1,1);
+  const days=Math.max(1,Math.ceil((Math.min(+b,+today)-+a)/86400000));
+  const pay=duties.filter(d=>{ const t=dms(d.inAt); return t!=null&&t>=+a&&t<+b; }).reduce((t,d)=>t+(d.rate||0),0);
+  const perDay={rent:(c.rentWeekly||0)/7,util:(c.utilitiesMonthly||0)*12/365,gas:c.gasDays?(c.gasAmount||0)/c.gasDays:0,pay:pay/days};
+  const costDay=perDay.rent+perDay.util+perDay.gas+perDay.pay;
+  // the ingredients' share of sales: the owner's estimate (stocks bought in a month can be bigger or smaller
+  // than what was used, e.g. a big buy at the start); the share from the stocks recorded is shown beside it
+  const ingShare=(c.ingPct??40)/100, recorded=stocks&&sales?Math.round(stocks/sales*100):null;
+  const need=ingShare<1?costDay/(1-ingShare):0, avg=sales/days, r=n=>peso(Math.round(n));
+  const ln=(l,v,cls="")=>`<div class="ln ${cls}"><span>${l}</span><span class="c"></span><b>${v}</b></div>`;
+  const form=`<form id="costForm" class="btnrow" novalidate style="margin-top:8px;align-items:end">
+      <label class="f" for="cf-rent">Rent a week (₱)<input id="cf-rent" type="number" inputmode="numeric" min="0" step="1" value="${c.rentWeekly??""}" style="width:110px"></label>
+      <label class="f" for="cf-util">Utilities a month (₱)<input id="cf-util" type="number" inputmode="numeric" min="0" step="1" value="${c.utilitiesMonthly??""}" style="width:110px"></label>
+      <label class="f" for="cf-gas">Gas (₱)<input id="cf-gas" type="number" inputmode="numeric" min="0" step="1" value="${c.gasAmount??""}" style="width:100px"></label>
+      <label class="f" for="cf-gasd">every … days<input id="cf-gasd" type="number" inputmode="numeric" min="1" max="90" step="1" value="${c.gasDays??14}" style="width:80px"></label>
+      <label class="f" for="cf-ing">Ingredients % of sales <small class="muted">(estimate)</small><input id="cf-ing" type="number" inputmode="numeric" min="0" max="90" step="1" value="${c.ingPct??40}" style="width:80px"></label>
+      <button class="btn small" type="submit">Save</button></form>`;
+  if(!bizCosts) return `<section class="card" style="margin-top:12px"><h2 style="color:var(--brand-deep);font-size:1.1rem;margin:0">Break-even</h2>
+    <p class="muted" style="margin:4px 0 0;font-size:.85rem">Type the running costs once to see the sales needed each day.</p>${form}</section>`;
+  return `<section class="sum card" style="margin-top:12px"><h2>Break-even (a day)</h2>
+    ${ln("Rent",r(perDay.rent))}${ln("Utilities",r(perDay.util))}${ln("Gas",r(perDay.gas))}
+    ${ln(`Salaries <small class="muted">(duties this month)</small>`,r(perDay.pay))}
+    ${ln("Costs a day",r(costDay),"tot")}
+    ${ln(`Sales needed a day <small class="muted">(ingredients ${Math.round(ingShare*100)}% of sales${recorded!=null?`; stocks recorded this month: ${recorded}%`:""})</small>`,r(need),"tot")}
+    ${ln("Your sales a day this month (average)",r(avg),"tot")}
+    <p style="margin:8px 0 0;font-weight:700;color:${avg>=need?"var(--ok)":"var(--brand-deep)"}">${avg>=need?`${r(avg-need)} a day above break-even.`:`${r(need-avg)} a day below break-even.`}</p>
+    <p class="muted" style="margin:4px 0 0;font-size:.8rem">Family members working without pay aren't counted as costs.</p>
+    <details style="margin-top:6px"><summary class="muted" style="cursor:pointer">Change the costs</summary>${form}</details></section>`;
+}
+$("#view").addEventListener("submit",async e=>{ if(e.target.id!=="costForm") return; e.preventDefault();
+  const v=id=>{ const x=$("#"+id).value; return x===""?null:Math.floor(Number(x)); };
+  const d={rentWeekly:v("cf-rent")??0,utilitiesMonthly:v("cf-util")??0,gasAmount:v("cf-gas")??0,gasDays:v("cf-gasd")??14,ingPct:v("cf-ing")??40};
+  if(Object.values(d).some(n=>!(n>=0))||d.gasDays<1||d.gasDays>90||d.ingPct>90){ profMsg="Check the costs: whole pesos, gas every 1 to 90 days, ingredients 0 to 90%."; return render(true); }
+  try{ await setDoc(doc(db,"bizCosts","main"),{...d,updatedAt:serverTimestamp()}); profMsg=""; document.activeElement?.blur(); render(true); }
+  catch(x){ profMsg="Couldn't save: "+friendlyError(x); render(true); }
+});
 function renderProfit(){
   const months=[]; { const d=new Date(); d.setDate(1); for(let i=0;i<12;i++){ months.push(ymd(d).slice(0,7)); d.setMonth(d.getMonth()-1); } }
   const mName=m=>new Date(m+"-01T00:00").toLocaleDateString("en-PH",{month:"long",year:"numeric"});
@@ -935,6 +976,7 @@ function renderProfit(){
     ${[...byCat.entries()].sort((a,b)=>b[1]-a[1]).map(([c,v])=>ln(`${esc(c)} <small class="muted">(from Savings)</small>`,neg(v),"minus")).join("")}
     ${ln(profit>=0?"Profit":"Loss",(profit<0?"− ":"")+peso(Math.abs(profit)),"tot")}
   </section>
+  ${breakEvenHTML(P,sales,stocks)}
   <section class="sum card" style="margin-top:12px"><h2>The half for stocks</h2>
     ${ln("Kept for stocks <small class=\"muted\">(sales not put in the savings)</small>",peso(kept))}
     ${ln("Spent on stocks",neg(stocks),"minus")}
@@ -990,7 +1032,8 @@ async function loadAnalytics(){
   try{
     const [v,o]=await Promise.all([getDocs(range("visits","at")),getDocs(range("orders","createdAt"))]);
     anaData={range:want, at:Date.now(), visits:v.docs.map(d=>d.data()),
-      orders:o.docs.map(d=>d.data()).filter(x=>!x.manual && x.mode!=="Dine-in" && x.status!=="cancelled")}; // placed on the customer page
+      orders:o.docs.map(d=>d.data()).filter(x=>!x.manual && x.mode!=="Dine-in" && x.status!=="cancelled"), // placed on the customer page
+      sold:o.docs.map(d=>d.data()).filter(x=>!x.preorder && (isDone(x)||(platformName(x)&&x.status!=="cancelled"))), from, to}; // every sale (for the hours)
   }catch(x){ anaErr="Couldn't load the analytics: "+friendlyError(x); }
   anaLoading=false; if(tab==="analytics") render(true);
 }
@@ -1022,6 +1065,18 @@ function renderAnalytics(){
     ${table("Where visitors are",count(vis,v=>v.city?[v.city,v.region].filter(Boolean).join(", "):"Unknown"),"visit","Approximate (from their internet connection).")}
     ${table("Delivery orders by barangay",count(ords.filter(o=>o.mode==="Delivery"),o=>o.zoneName||"Unknown"),"order",`Pickup orders: ${ords.filter(o=>o.mode==="Pickup").length}.`)}
     ${table("Devices",count(vis,v=>DEV[v.dev]||v.dev||"Unknown"),"visit")}
+    ${(()=>{ // every sale (dine-in, take-out, delivery, Foodpanda / Grab) by the hour it was made, a day on average
+      const sold=anaData.sold; if(!sold.length) return "";
+      const first=anaData.from?+anaData.from:Math.min(...sold.map(o=>o.createdAt?.toMillis?.()??Date.now()));
+      const days=Math.max(1,Math.ceil((Math.min(Date.now(),anaData.to?+anaData.to:Date.now())-first)/86400000));
+      const hrs=Array.from({length:24},()=>({amt:0,n:0}));
+      sold.forEach(o=>{ const t=o.createdAt?.toMillis?.(); if(t==null) return; const h=new Date(t).getHours(); hrs[h].amt+=shopAmount(o); hrs[h].n++; });
+      const max=Math.max(1,...hrs.map(h=>h.amt)), lab=h=>new Date(2000,0,1,h).toLocaleTimeString("en-PH",{hour:"numeric"});
+      const gasHour=bizCosts?.gasAmount&&bizCosts?.gasDays?bizCosts.gasAmount/bizCosts.gasDays/24:null;
+      return `<section class="card" style="margin-top:12px"><h2 style="color:var(--brand-deep);font-size:1.1rem;margin:0">Sales by hour <small class="muted" style="font-weight:600">(a day on average, ${plural(days,"day")})</small></h2>
+        <p class="muted" style="margin:4px 0 0;font-size:.85rem">All sales, by the hour the order was made.${gasHour?` Gas costs about ${peso(Math.round(gasHour))} an hour.`:""}</p>
+        <div class="tablewrap"><table class="orders"><tbody>${hrs.map((h,i)=>`<tr><td style="white-space:nowrap">${lab(i)} – ${lab((i+1)%24)}</td><td class="n">${peso(Math.round(h.amt/days))}</td><td class="n muted">${(h.n/days).toFixed(1)} orders</td>
+          <td style="width:40%"><div class="bar" style="width:${Math.round(h.amt/max*100)}%"></div></td></tr>`).join("")}</tbody></table></div></section>`; })()}
     <p class="muted" style="font-size:.8rem;margin:10px 0 0">Visits are counted from Dec 16, 2026 (one per phone a day); orders go back to the first one. Updated ${esc(new Date(anaData.at).toLocaleTimeString("en-PH",{hour:"numeric",minute:"2-digit"}))}.</p>`;
 }
 $("#view").addEventListener("submit",e=>{ if(e.target.id!=="anaCustom") return; e.preventDefault();

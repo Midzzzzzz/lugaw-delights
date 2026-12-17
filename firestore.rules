@@ -467,6 +467,18 @@ service cloud.firestore {
       allow update: if false;
     }
 
+    // The owner's running costs for the break-even (owner.html → Profit): rent a week, utilities a
+    // month, gas (amount every so many days), and the share of sales spent on ingredients (estimate)
+    match /bizCosts/{id} {
+      allow read: if isAdmin();
+      allow write: if isAdmin() && id == 'main'
+        && request.resource.data.keys().hasOnly(['rentWeekly','utilitiesMonthly','gasAmount','gasDays','ingPct','updatedAt'])
+        && amount(request.resource.data.rentWeekly) && amount(request.resource.data.utilitiesMonthly)
+        && amount(request.resource.data.gasAmount) && request.resource.data.gasDays is int && request.resource.data.gasDays >= 1 && request.resource.data.gasDays <= 90
+        && request.resource.data.ingPct is int && request.resource.data.ingPct >= 0 && request.resource.data.ingPct <= 90
+        && request.resource.data.updatedAt == request.time;
+    }
+
     match /ledger/{entryId} {
       allow read, delete: if isAdmin();
       allow create: if isAdmin()
