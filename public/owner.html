@@ -2001,6 +2001,13 @@ function shiftOverview(x){
   const payOut=(x.moves||[]).filter(m=>m.type==="out").reduce((t,m)=>t+(m.amount||0),0);
   return { ...salesBreakdown(list,payOut), byOwner:list.filter(o=>o.manual).length };
 }
+// A shift's numbers in the Shifts list: Sales − Pay out = Total sales; Total sales − short (or + over)
+// = Final sales (what the 50% saving is from)
+function nums(x){
+  const sales=x.overview?x.overview.total:x.summary?x.summary.sales:null, out=(x.moves||[]).filter(m=>m.type==="out").reduce((t,m)=>t+(m.amount||0),0);
+  const sm=x.summary, d=!x.past&&sm&&sm.counted!=null?Math.round(sm.counted-sm.expected):0, total=sales==null?null:sales-out;
+  return { sales, out, total, final:total==null?null:total+d };
+}
 function renderShifts(){
   watchShiftOrders();
   const shown=allShifts.map(x=>({...x,saved:x.summary,summary:liveSummary(x),overview:shiftOverview(x)}));
@@ -2042,12 +2049,14 @@ function renderShifts(){
       <td>${esc(x.openedByName||"")}${x.closedByName&&x.closedByName!==x.openedByName?` → ${esc(x.closedByName)}`:""}</td>
       <td class="n">${x.overview?x.overview.count:x.summary?x.summary.orders:"—"}</td>
       <td class="n">${x.overview?peso(x.overview.money.gcash):"—"}</td><td class="n">${x.overview?peso(x.overview.money.platform):"—"}</td>
-      <td class="n">${x.summary?peso(x.summary.expected):"—"}</td>${(()=>{ // Sales − Pay out = Total sales; Total sales − short (or + over) = Final sales (what the 50% saving is from)
-        const sales=x.overview?x.overview.total:x.summary?x.summary.sales:null, out=(x.moves||[]).filter(m=>m.type==="out").reduce((t,m)=>t+(m.amount||0),0);
-        const sm=x.summary, d=!x.past&&sm&&sm.counted!=null?Math.round(sm.counted-sm.expected):0, total=sales==null?null:sales-out;
-        return `<td class="n">${sales==null?"—":peso(sales)}</td><td class="n">${out?"− "+peso(out):peso(0)}</td><td class="n">${total==null?"—":peso(total)}</td>
-          <td class="n">${sm&&sm.counted!=null?peso(sm.counted):"—"}</td><td>${diffCell(x)}</td><td class="n"><b>${total==null?"—":peso(total+d)}</b></td>`; })()}</tr>
-      ${shiftOpen===x.id?`<tr class="detail"><td colspan="13">${detail(x)}</td></tr>`:""}`).join("")||`<tr><td colspan="13" class="muted">No shifts yet. Sellers open one on the seller dashboard.</td></tr>`}</tbody></table></div></div>`;
+      <td class="n">${x.summary?peso(x.summary.expected):"—"}</td>${(()=>{ const v=nums(x), sm=x.summary;
+        return `<td class="n">${v.sales==null?"—":peso(v.sales)}</td><td class="n">${v.out?"− "+peso(v.out):peso(0)}</td><td class="n">${v.total==null?"—":peso(v.total)}</td>
+          <td class="n">${sm&&sm.counted!=null?peso(sm.counted):"—"}</td><td>${diffCell(x)}</td><td class="n"><b>${v.final==null?"—":peso(v.final)}</b></td>`; })()}</tr>
+      ${shiftOpen===x.id?`<tr class="detail"><td colspan="13">${detail(x)}</td></tr>`:""}`).join("")||`<tr><td colspan="13" class="muted">No shifts yet. Sellers open one on the seller dashboard.</td></tr>`}</tbody>
+    ${shown.length?(()=>{ const all=shown.map(nums), sum=k=>all.reduce((t,v)=>t+(v[k]||0),0);
+      return `<tfoot><tr style="font-weight:800;border-top:2px solid var(--line)"><td colspan="7">Total (${plural(shown.length,"shift")})</td>
+        <td class="n">${peso(sum("sales"))}</td><td class="n">− ${peso(sum("out"))}</td><td class="n">${peso(sum("total"))}</td><td></td><td></td>
+        <td class="n" style="color:var(--brand-deep)">${peso(sum("final"))}</td></tr></tfoot>`; })():""}</table></div></div>`;
 }
 // The cashier shift that was open at a time (for a sale added by hand), or none
 const shiftAt=d=>{ const t=d.getTime(); return allShifts.find(x=>!x.past && x.openedAt?.toMillis?.()<=t && t<=(x.closedAt?.toMillis?.()??Date.now())); };
