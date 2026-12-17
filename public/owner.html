@@ -34,8 +34,6 @@
 .toolbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 .chip{border:2px solid var(--line);background:var(--surface);color:var(--fg);font-weight:700;border-radius:99px;padding:5px 12px;cursor:pointer;font-size:.88rem}
 .chip.on{border-color:var(--brand);background:var(--brand);color:var(--on-brand)}
-.subtabs{padding:10px 0 2px}
-.subtabs .count{margin-left:5px}
 .custom{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
 .custom input{width:auto;padding:5px 8px;font-size:.88rem}
 .panels{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:12px;margin-top:12px}
@@ -125,7 +123,6 @@ table.inv input{width:90px;text-align:right;padding:5px 8px}
     <!-- Sold through: where the sales came from. Money: where that money is now. Both add up to the same total. -->
     <div class="sumgrid" id="summary"></div>
     <div class="tabs" id="tabs"></div>
-    <div class="chips subtabs" id="subtabs" hidden></div>
     <div id="view"></div>
   </div>
 </div>
@@ -147,9 +144,7 @@ let staffPays=[]; // part payments not yet settled (staffPays where applied == f
 const attOpen=new Set(); // Attendance: folded sections the owner opened
 let crew=[], duties=[], attErr="", attMsg="", attPeriod=null, attStaff=""; // staff attendance (see "Staff attendance & pay")
 let ledger=[], ledgerErr="", agreements={}, store={}, deliveryFees=null, feesSaved=false, feesErr="", reports=[], reportsErr="", subs=[], ordersSub=null, orders=[], sellers=[], kitchen=[], riders=[], contacts={}, open=null, teamErr="";
-let range="shift", pickedShift=null, tab="sales", filter="all", search="";
-const MONEY=[["sales","Sales"],["shifts","Shifts"],["savings","Savings"],["profit","Profit"]];
-let moneyTab="sales";
+let range="shift", pickedShift=null, tab="shifts", filter="all", search="";
 setupAlerts();
 const show=v=>["loginForm","notAdmin","dash"].forEach(id=>$("#"+id).hidden=id!==v);
 $("#setup").innerHTML=setupNotice();
@@ -405,13 +400,8 @@ function render(force){
         return ln(`Fixed expenses <small class="muted">(${days<1?Math.round(days*24)+" hours":(Math.round(days*10)/10)+" days"}' share)</small>`,null,"− "+peso(share),null,"minus")
           +ln("Left after fixed expenses",null,(left<0?"− ":"")+peso(Math.abs(left)),null,"tot"); })()}</section>`;
   const pending=sellers.filter(s=>s.status==="pending").length+kitchen.filter(k=>k.status==="pending").length+riders.filter(r=>r.status==="pending").length;
-  // Money: sales, shifts, savings and profit in one tab, picked with the buttons under it
-  const openShifts=allShifts.filter(x=>!x.closedAt).length, inMoney=MONEY.some(([k])=>k===tab);
-  if(inMoney) moneyTab=tab;
-  $("#tabs").innerHTML=[["money","Money",openShifts],["orders","Orders",orders.length],["attendance","Attendance",duties.filter(d=>!d.outAt&&!d.byOwner).length],["analytics","Analytics"],["menu","Menu"],["team","Staff & riders",pending],["reports","Reports",reports.filter(r=>r.status==="open").length],["settings","Shop settings"]]
-    .map(([id,l,n])=>`<button class="${tab===id||(id==="money"&&inMoney)?"on":""}" data-tab="${id==="money"?moneyTab:id}">${l}${n?`<span class="count">${n}</span>`:""}</button>`).join("");
-  $("#subtabs").hidden=!inMoney;
-  $("#subtabs").innerHTML=inMoney?MONEY.map(([k,l])=>`<button class="chip${tab===k?" on":""}" data-tab="${k}">${l}${k==="shifts"&&openShifts?`<span class="count">${openShifts}</span>`:""}</button>`).join(""):"";
+  $("#tabs").innerHTML=[["shifts","Money",allShifts.filter(x=>!x.closedAt).length],["orders","Orders",orders.length],["attendance","Attendance",duties.filter(d=>!d.outAt&&!d.byOwner).length],["analytics","Analytics"],["menu","Menu"],["team","Staff & riders",pending],["reports","Reports",reports.filter(r=>r.status==="open").length],["settings","Shop settings"]]
+    .map(([id,l,n])=>`<button class="${tab===id?"on":""}" data-tab="${id}">${l}${n?`<span class="count">${n}</span>`:""}</button>`).join("");
   if(tab==="sales") renderSales(done);
   else if(tab==="orders") renderOrders();
   else if(tab==="team") renderTeam();
@@ -425,9 +415,7 @@ function render(force){
   else if(tab==="inventory") renderInventory();
   else renderSettings();
 }
-const pickTab=e=>{ const b=e.target.closest("[data-tab]"); if(b){ tab=b.dataset.tab; if(tab!=="orders") kindFilter=null; render(); } };
-$("#tabs").addEventListener("click",pickTab);
-$("#subtabs").addEventListener("click",pickTab);
+$("#tabs").addEventListener("click",e=>{ const b=e.target.closest("[data-tab]"); if(b){ tab=b.dataset.tab; if(tab!=="orders") kindFilter=null; render(); } });
 $("#summary").addEventListener("click",e=>{ const b=e.target.closest("[data-kind]"); if(!b) return; kindFilter=b.dataset.kind; tab="orders"; render(); $("#tabs").scrollIntoView({behavior:"smooth",block:"start"}); });
 // The orders behind a line of the summary (kindFilter), exactly the ones it counted
 let kindFilter=null;
@@ -2224,50 +2212,53 @@ function nums(x){
   const sm=x.summary, d=!x.past&&sm&&sm.counted!=null?Math.round(sm.counted-sm.expected):0, total=sales==null?null:sales-out;
   return { sales, out, total, final:total==null?null:total+d };
 }
+// The Money list: Sales (cash + GCash + Foodpanda / Grab) − the shift's share of the fixed expenses
+// − 25% savings − pay out = Final sales (what's left for the stocks)
+const SAVE_PCT=25;
+function shiftMoney(x){
+  const o=x.overview, sales=o?o.money.cash+o.money.gcash+o.money.platform:x.summary?x.summary.sales:null;
+  const a=x.openedAt?.toMillis?.(), b=x.closedAt?.toMillis?.()??Date.now();
+  const fixed=a==null?0:Math.round(fixedDay()*Math.max(0,b-a)/86400000);
+  const out=(x.moves||[]).filter(m=>m.type==="out").reduce((t,m)=>t+(m.amount||0),0);
+  if(sales==null) return {sales:null,fixed,save:null,out,final:null};
+  const save=Math.round(sales*SAVE_PCT/100);
+  return {sales,fixed,save,out,final:sales-fixed-save-out};
+}
+const minus=n=>n?"− "+peso(n):peso(0), signed=n=>n<0?"− "+peso(-n):peso(n);
 // ---------- Shifts report (print or save as PDF) ----------
 // Every shift in the list, oldest first: how its sales were paid, pay out, over / short, final sales and
 // the 50% saved (the savings entry when there is one), with the totals and how each number is worked out.
 function shiftsReportHTML(){
-  const list=allShifts.map(x=>({...x,saved:x.summary,summary:liveSummary(x),overview:shiftOverview(x)})).reverse();
+  const list=allShifts.map(x=>({...x,summary:liveSummary(x),overview:shiftOverview(x)})).reverse();
   const t=v=>v?.toDate?.()?.toLocaleString("en-PH",{month:"short",day:"numeric",hour:"numeric",minute:"2-digit"})||"";
-  const rows=list.map(x=>{ const v=nums(x), sm=x.summary, d=v.final!=null&&v.total!=null?v.final-v.total:0, o=x.overview;
-    const e=ledger.find(l=>l.id==="auto-shift-"+x.id);
-    return {x,v,d,cash:o?o.money.cash:null,gcash:o?o.money.gcash:null,plat:o?o.money.platform:null,orders:o?o.count:sm?.orders??null,saved:e?e.amount:null}; });
-  const sum=f=>rows.reduce((a,r)=>a+(f(r)||0),0);
-  const T={sales:sum(r=>r.v.sales),out:sum(r=>r.v.out),total:sum(r=>r.v.total),diff:sum(r=>r.d),final:sum(r=>r.v.final),saved:sum(r=>r.saved),cash:sum(r=>r.cash),gcash:sum(r=>r.gcash),plat:sum(r=>r.plat),orders:sum(r=>r.orders)};
+  const rows=list.map(x=>({x,v:shiftMoney(x)}));
+  const sum=k=>rows.reduce((a,r)=>a+(r.v[k]||0),0);
   const first=list[0]?.openedAt, last=list[list.length-1];
   const period=first?`${t(first)} – ${last.closedAt?t(last.closedAt):"now"}`:"";
-  const sd=n=>n>0?`+ ${peso(n)}`:n<0?`− ${peso(-n)}`:peso(0);
-  return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Shifts report</title><style>
-    @page{size:landscape;margin:10mm}body{font-family:Arial,Helvetica,sans-serif;font-size:10.5px;color:#000;background:#fff;margin:12px auto;max-width:1100px}
+  return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Money report</title><style>
+    @page{margin:10mm}body{font-family:Arial,Helvetica,sans-serif;font-size:11px;color:#000;background:#fff;margin:12px auto;max-width:900px}
     .head{display:flex;align-items:center;gap:12px;border-bottom:2px solid #000;padding-bottom:6px}.head img{width:46px;height:46px;object-fit:contain}
     h1{font-size:16px;margin:0}h2{font-size:14px;margin:10px 0 2px}.muted{color:#555}
-    table{width:100%;border-collapse:collapse;margin-top:6px}th,td{border-bottom:1px solid #ccc;padding:4px 4px;text-align:left;vertical-align:top}
-    th{background:#f2f2f2;font-size:9.5px}thead{display:table-header-group}tr{break-inside:avoid}
+    table{width:100%;border-collapse:collapse;margin-top:6px}th,td{border-bottom:1px solid #ccc;padding:4px;text-align:left}
+    th{background:#f2f2f2;font-size:10px}thead{display:table-header-group}tr{break-inside:avoid}
     .pagehead th{background:none;font-size:11px;font-weight:normal;padding:0 0 6px;border-bottom:0}
     .n{text-align:right;white-space:nowrap}.tot td{font-weight:bold;border-top:2px solid #000}.b{font-weight:bold}
-    .sum{display:grid;grid-template-columns:repeat(5,1fr);gap:6px;margin:8px 0 4px}.sum div{border:1px solid #ccc;border-radius:6px;padding:5px 7px}.sum b{display:block;font-size:13px}
-    .how{font-size:10px;margin:2px 0 6px}.noprint{text-align:center;margin-top:12px}.noprint button{font:inherit;padding:8px 14px}@media print{.noprint{display:none}}</style></head><body>
+    .how{font-size:10px;margin:6px 0}.noprint{text-align:center;margin-top:12px}.noprint button{font:inherit;padding:8px 14px}@media print{.noprint{display:none}}</style></head><body>
     <table><thead>
-      <tr class="pagehead"><th colspan="13"><div class="head"><img src="${location.origin}/logo.jpg" alt=""><div><h1>${esc(SHOP.name)}</h1><div>${esc(SHOP.receiptAddress||SHOP.pickupAddress||"")} · ${esc(SHOP.phone||"")}</div></div></div>
-        <h2>Shifts report: sales and savings</h2><div class="muted">${esc(period)} · ${plural(list.length,"shift")} · Printed ${esc(new Date().toLocaleString("en-PH",{dateStyle:"medium",timeStyle:"short"}))}</div></th></tr>
-      <tr><th>Shift</th><th>Cashier</th><th class="n">Orders</th><th class="n">Cash</th><th class="n">GCash</th><th class="n">Foodpanda / Grab</th><th class="n">Sales</th><th class="n">Pay out</th><th class="n">Total sales</th><th class="n">Over / short</th><th class="n">Final sales</th><th class="n">Saved</th><th></th></tr></thead><tbody>
-      <tr><td colspan="13" style="border:0;padding:0"><div class="sum"><div>Sales<b>${peso(T.sales)}</b></div><div>Pay out<b>− ${peso(T.out)}</b></div><div>Over / short<b>${sd(T.diff)}</b></div><div>Final sales<b>${peso(T.final)}</b></div><div>Saved<b>${peso(T.saved)}</b></div></div>
-        <div class="how"><b>How it's worked out:</b> Sales = Cash + GCash + Foodpanda / Grab (+ not paid yet). Total sales = Sales − Pay out. Final sales = Total sales − cash short (or + cash over, from the counted drawer). Saved: from Dec 17, 2026 the bills of the shift (its share of a day's rent, utilities and gas, plus the pay of the staff on duty), at most its Final sales; before that ${AUTO_SAVE_PCT}% of Final sales.</div></td></tr>
-      ${rows.map(r=>`<tr><td>${esc(t(r.x.openedAt))} – ${r.x.closedAt?esc(t(r.x.closedAt)):"open now"}</td><td>${esc(r.x.openedByName||"")}</td>
-        <td class="n">${r.orders??"—"}</td><td class="n">${r.cash==null?"—":peso(r.cash)}</td><td class="n">${r.gcash==null?"—":peso(r.gcash)}</td><td class="n">${r.plat==null?"—":peso(r.plat)}</td>
-        <td class="n">${r.v.sales==null?"—":peso(r.v.sales)}</td><td class="n">${r.v.out?"− "+peso(r.v.out):peso(0)}</td><td class="n">${r.v.total==null?"—":peso(r.v.total)}</td>
-        <td class="n">${r.x.past?"—":sd(r.d)}</td><td class="n b">${r.v.final==null?"—":peso(r.v.final)}</td><td class="n">${r.saved!=null?peso(r.saved):r.x.closedAt?"—":"(open)"}</td><td></td></tr>`).join("")
-        ||`<tr><td colspan="13" class="muted">No shifts.</td></tr>`}
-      <tr class="tot"><td colspan="2">Total</td><td class="n">${T.orders}</td><td class="n">${peso(T.cash)}</td><td class="n">${peso(T.gcash)}</td><td class="n">${peso(T.plat)}</td><td class="n">${peso(T.sales)}</td>
-        <td class="n">− ${peso(T.out)}</td><td class="n">${peso(T.total)}</td><td class="n">${sd(T.diff)}</td><td class="n">${peso(T.final)}</td><td class="n">${peso(T.saved)}</td><td></td></tr>
+      <tr class="pagehead"><th colspan="7"><div class="head"><img src="${location.origin}/logo.jpg" alt=""><div><h1>${esc(SHOP.name)}</h1><div>${esc(SHOP.receiptAddress||SHOP.pickupAddress||"")} · ${esc(SHOP.phone||"")}</div></div></div>
+        <h2>Money report</h2><div class="muted">${esc(period)} · ${plural(list.length,"shift")} · Printed ${esc(new Date().toLocaleString("en-PH",{dateStyle:"medium",timeStyle:"short"}))}</div>
+        <div class="how">Sales = Cash + GCash + Foodpanda / Grab. Final sales = Sales − fixed expenses (the shift's share) − ${SAVE_PCT}% savings − pay out: what's left for the stocks.</div></th></tr>
+      <tr><th>Opened</th><th>Closed</th><th class="n">Sales</th><th class="n">Fixed expenses</th><th class="n">${SAVE_PCT}% savings</th><th class="n">Pay out</th><th class="n">Final sales</th></tr></thead><tbody>
+      ${rows.map(({x,v})=>`<tr><td>${esc(t(x.openedAt))}</td><td>${x.closedAt?esc(t(x.closedAt)):"open now"}</td>
+        <td class="n">${v.sales==null?"—":peso(v.sales)}</td><td class="n">${minus(v.fixed)}</td><td class="n">${v.save==null?"—":minus(v.save)}</td><td class="n">${minus(v.out)}</td>
+        <td class="n b">${v.final==null?"—":signed(v.final)}</td></tr>`).join("")||`<tr><td colspan="7" class="muted">No shifts.</td></tr>`}
+      <tr class="tot"><td colspan="2">Total</td><td class="n">${peso(sum("sales"))}</td><td class="n">${minus(sum("fixed"))}</td><td class="n">${minus(sum("save"))}</td><td class="n">${minus(sum("out"))}</td><td class="n">${signed(sum("final"))}</td></tr>
     </tbody></table>
-    <p class="muted" style="font-size:9.5px">Saved: the amount in the savings for that shift (it can differ a little when orders changed after it was saved, until it's checked again). — : no entry (open shift, or deleted from the savings).</p>
     <div class="noprint"><button onclick="print()">Print / Save as PDF</button> <button onclick="close()">Close</button></div>
     <script>addEventListener("load",()=>setTimeout(print,400))<\/script></body></html>`;
 }
 $("#view").addEventListener("click",e=>{ if(!e.target.closest("[data-shprint]") || tab!=="shifts") return;
-  const html=shiftsReportHTML(), name="Shifts report "+todayStr();
+  const html=shiftsReportHTML(), name="Money report "+todayStr();
   const p=window.Capacitor?.Plugins?.Printer?.printHtml?.({name,html:html.split("<script>")[0]+"</body></html>"});
   if(p){ p.catch(()=>{}); return; }
   const w=window.open("","_blank"); if(!w){ alert("Allow pop-ups to print the report."); return; }
@@ -2304,25 +2295,21 @@ function renderShifts(){
         :r("Starting cash <small class=\"muted\">(not a sale)</small>",peso(x.startCash??0))+`<div class="muted">Still open: the drawer is counted when the seller closes the shift.</div>`}</div>
       ${(x.moves||[]).length?`<b style="display:block;margin-top:10px">Pay in / pay out</b><ul class="lines">${x.moves.map(m=>`<li><span class="q">${m.type==="in"?"In":"Out"}</span><span>${esc(m.note)} · ${esc(m.byName)} · ${new Date(m.at).toLocaleTimeString("en-PH",{hour:"numeric",minute:"2-digit"})}</span><span class="amt">${peso(m.amount)}</span></li>`).join("")}</ul>`:""}
       <div class="btnrow" style="margin-top:8px"><button class="btn small" data-shorders="${esc(x.id)}">See this shift's orders</button><button class="btn ghost small" data-shdel="${esc(x.id)}">Delete shift</button></div>`; };
+  const rows=shown.map(x=>({x,v:shiftMoney(x)})), sum=k=>rows.reduce((a,r)=>a+(r.v[k]||0),0);
   $("#view").innerHTML=`<div class="card" style="margin-top:12px">
-    <div class="toolbar" style="justify-content:space-between"><h2 style="color:var(--brand-deep)">Shifts</h2>
+    <div class="toolbar" style="justify-content:space-between"><h2 style="color:var(--brand-deep)">Money</h2>
       ${allShifts.length?`<button class="btn small" type="button" data-shprint>Print / PDF</button>`:""}</div>
-    <p class="muted" style="font-size:.85rem;margin:4px 0 8px">Tap a shift for its details.</p>
-    ${pastPanel()}
+    <p class="muted" style="font-size:.85rem;margin:4px 0 8px">Sales (cash + GCash + Foodpanda) − fixed expenses − ${SAVE_PCT}% savings − pay out = Final sales, for the stocks. Tap a shift for its details.</p>
+    ${fixedList().length?"":`<div class="flag">No fixed expenses set yet. <button class="btn small" type="button" data-goto="settings">Set fixed expenses</button></div>`}
     ${shiftsErr?`<div class="flag">${esc(shiftsErr)}</div>`:""}
-    <div class="tablewrap"><table class="orders shiftlist"><thead><tr><th>Opened</th><th>Closed</th><th>Cashier</th><th class="n">Orders</th><th class="n">GCash</th><th class="n">Foodpanda / Grab</th><th class="n">Expected cash</th><th class="n">Sales</th><th class="n">Pay out</th><th class="n">Total sales</th><th class="n">Counted</th><th>Cash</th><th class="n">Final sales</th></tr></thead>
-    <tbody>${shown.map(x=>`<tr class="row" data-shopen="${esc(x.id)}"><td>${t(x.openedAt)}</td><td>${x.closedAt?t(x.closedAt):`<span class="pill go">Open now</span>`}</td>
-      <td>${esc(x.openedByName||"")}${x.closedByName&&x.closedByName!==x.openedByName?` → ${esc(x.closedByName)}`:""}</td>
-      <td class="n">${x.overview?x.overview.count:x.summary?x.summary.orders:"—"}</td>
-      <td class="n">${x.overview?peso(x.overview.money.gcash):"—"}</td><td class="n">${x.overview?peso(x.overview.money.platform):"—"}</td>
-      <td class="n">${x.summary?peso(x.summary.expected):"—"}</td>${(()=>{ const v=nums(x), sm=x.summary;
-        return `<td class="n">${v.sales==null?"—":peso(v.sales)}</td><td class="n">${v.out?"− "+peso(v.out):peso(0)}</td><td class="n">${v.total==null?"—":peso(v.total)}</td>
-          <td class="n">${sm&&sm.counted!=null?peso(sm.counted):"—"}</td><td>${diffCell(x)}</td><td class="n"><b>${v.final==null?"—":peso(v.final)}</b></td>`; })()}</tr>
-      ${shiftOpen===x.id?`<tr class="detail"><td colspan="13">${detail(x)}</td></tr>`:""}`).join("")||`<tr><td colspan="13" class="muted">No shifts yet. Sellers open one on the seller dashboard.</td></tr>`}</tbody>
-    ${shown.length?(()=>{ const all=shown.map(nums), sum=k=>all.reduce((t,v)=>t+(v[k]||0),0);
-      return `<tfoot><tr style="font-weight:800;border-top:2px solid var(--line)"><td colspan="7">Total (${plural(shown.length,"shift")})</td>
-        <td class="n">${peso(sum("sales"))}</td><td class="n">− ${peso(sum("out"))}</td><td class="n">${peso(sum("total"))}</td><td></td><td></td>
-        <td class="n" style="color:var(--brand-deep)">${peso(sum("final"))}</td></tr></tfoot>`; })():""}</table></div></div>`;
+    <div class="tablewrap"><table class="orders shiftlist"><thead><tr><th>Opened</th><th>Closed</th><th class="n">Sales</th><th class="n">Fixed expenses</th><th class="n">${SAVE_PCT}% savings</th><th class="n">Pay out</th><th class="n">Final sales</th></tr></thead>
+    <tbody>${rows.map(({x,v})=>`<tr class="row" data-shopen="${esc(x.id)}"><td>${t(x.openedAt)}</td><td>${x.closedAt?t(x.closedAt):`<span class="pill go">Open now</span>`}</td>
+      <td class="n">${v.sales==null?"—":peso(v.sales)}</td><td class="n">${minus(v.fixed)}</td><td class="n">${v.save==null?"—":minus(v.save)}</td><td class="n">${minus(v.out)}</td>
+      <td class="n"><b>${v.final==null?"—":signed(v.final)}</b></td></tr>
+      ${shiftOpen===x.id?`<tr class="detail"><td colspan="7">${detail(x)}</td></tr>`:""}`).join("")||`<tr><td colspan="7" class="muted">No shifts yet. Sellers open one on the seller dashboard.</td></tr>`}</tbody>
+    ${rows.length?`<tfoot><tr style="font-weight:800;border-top:2px solid var(--line)"><td colspan="2">Total (${plural(rows.length,"shift")})</td>
+      <td class="n">${peso(sum("sales"))}</td><td class="n">${minus(sum("fixed"))}</td><td class="n">${minus(sum("save"))}</td><td class="n">${minus(sum("out"))}</td>
+      <td class="n" style="color:var(--brand-deep)">${signed(sum("final"))}</td></tr></tfoot>`:""}</table></div></div>`;
 }
 // The cashier shift that was open at a time (for a sale added by hand), or none
 const shiftAt=d=>{ const t=d.getTime(); return allShifts.find(x=>!x.past && x.openedAt?.toMillis?.()<=t && t<=(x.closedAt?.toMillis?.()??Date.now())); };
