@@ -34,6 +34,8 @@
 .toolbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 .chip{border:2px solid var(--line);background:var(--surface);color:var(--fg);font-weight:700;border-radius:99px;padding:5px 12px;cursor:pointer;font-size:.88rem}
 .chip.on{border-color:var(--brand);background:var(--brand);color:var(--on-brand)}
+.subtabs{padding:10px 0 2px}
+.subtabs .count{margin-left:5px}
 .custom{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
 .custom input{width:auto;padding:5px 8px;font-size:.88rem}
 .panels{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:12px;margin-top:12px}
@@ -123,6 +125,7 @@ table.inv input{width:90px;text-align:right;padding:5px 8px}
     <!-- Sold through: where the sales came from. Money: where that money is now. Both add up to the same total. -->
     <div class="sumgrid" id="summary"></div>
     <div class="tabs" id="tabs"></div>
+    <div class="chips subtabs" id="subtabs" hidden></div>
     <div id="view"></div>
   </div>
 </div>
@@ -145,6 +148,8 @@ const attOpen=new Set(); // Attendance: folded sections the owner opened
 let crew=[], duties=[], attErr="", attMsg="", attPeriod=null, attStaff=""; // staff attendance (see "Staff attendance & pay")
 let ledger=[], ledgerErr="", agreements={}, store={}, deliveryFees=null, feesSaved=false, feesErr="", reports=[], reportsErr="", subs=[], ordersSub=null, orders=[], sellers=[], kitchen=[], riders=[], contacts={}, open=null, teamErr="";
 let range="shift", pickedShift=null, tab="sales", filter="all", search="";
+const MONEY=[["sales","Sales"],["shifts","Shifts"],["savings","Savings"],["profit","Profit"]];
+let moneyTab="sales";
 setupAlerts();
 const show=v=>["loginForm","notAdmin","dash"].forEach(id=>$("#"+id).hidden=id!==v);
 $("#setup").innerHTML=setupNotice();
@@ -400,8 +405,13 @@ function render(force){
         return ln(`Fixed expenses <small class="muted">(${days<1?Math.round(days*24)+" hours":(Math.round(days*10)/10)+" days"}' share)</small>`,null,"− "+peso(share),null,"minus")
           +ln("Left after fixed expenses",null,(left<0?"− ":"")+peso(Math.abs(left)),null,"tot"); })()}</section>`;
   const pending=sellers.filter(s=>s.status==="pending").length+kitchen.filter(k=>k.status==="pending").length+riders.filter(r=>r.status==="pending").length;
-  $("#tabs").innerHTML=[["sales","Sales"],["orders","Orders",orders.length],["shifts","Shifts",allShifts.filter(x=>!x.closedAt).length],["savings","Savings"],["profit","Profit"],["attendance","Attendance",duties.filter(d=>!d.outAt&&!d.byOwner).length],["analytics","Analytics"],["menu","Menu"],["team","Staff & riders",pending],["reports","Reports",reports.filter(r=>r.status==="open").length],["settings","Shop settings"]]
-    .map(([id,l,n])=>`<button class="${tab===id?"on":""}" data-tab="${id}">${l}${n?`<span class="count">${n}</span>`:""}</button>`).join("");
+  // Money: sales, shifts, savings and profit in one tab, picked with the buttons under it
+  const openShifts=allShifts.filter(x=>!x.closedAt).length, inMoney=MONEY.some(([k])=>k===tab);
+  if(inMoney) moneyTab=tab;
+  $("#tabs").innerHTML=[["money","Money",openShifts],["orders","Orders",orders.length],["attendance","Attendance",duties.filter(d=>!d.outAt&&!d.byOwner).length],["analytics","Analytics"],["menu","Menu"],["team","Staff & riders",pending],["reports","Reports",reports.filter(r=>r.status==="open").length],["settings","Shop settings"]]
+    .map(([id,l,n])=>`<button class="${tab===id||(id==="money"&&inMoney)?"on":""}" data-tab="${id==="money"?moneyTab:id}">${l}${n?`<span class="count">${n}</span>`:""}</button>`).join("");
+  $("#subtabs").hidden=!inMoney;
+  $("#subtabs").innerHTML=inMoney?MONEY.map(([k,l])=>`<button class="chip${tab===k?" on":""}" data-tab="${k}">${l}${k==="shifts"&&openShifts?`<span class="count">${openShifts}</span>`:""}</button>`).join(""):"";
   if(tab==="sales") renderSales(done);
   else if(tab==="orders") renderOrders();
   else if(tab==="team") renderTeam();
@@ -415,7 +425,9 @@ function render(force){
   else if(tab==="inventory") renderInventory();
   else renderSettings();
 }
-$("#tabs").addEventListener("click",e=>{ const b=e.target.closest("[data-tab]"); if(b){ tab=b.dataset.tab; if(tab!=="orders") kindFilter=null; render(); } });
+const pickTab=e=>{ const b=e.target.closest("[data-tab]"); if(b){ tab=b.dataset.tab; if(tab!=="orders") kindFilter=null; render(); } };
+$("#tabs").addEventListener("click",pickTab);
+$("#subtabs").addEventListener("click",pickTab);
 $("#summary").addEventListener("click",e=>{ const b=e.target.closest("[data-kind]"); if(!b) return; kindFilter=b.dataset.kind; tab="orders"; render(); $("#tabs").scrollIntoView({behavior:"smooth",block:"start"}); });
 // The orders behind a line of the summary (kindFilter), exactly the ones it counted
 let kindFilter=null;
