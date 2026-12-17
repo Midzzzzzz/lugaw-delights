@@ -38,5 +38,14 @@ await t("shifts a day 0 refused", () => assertFails(setDoc(doc(o, "bizCosts/main
 await t("shifts a day 7 refused", () => assertFails(setDoc(doc(o, "bizCosts/main"), fx({ shiftsPerDay: 7 }))));
 await t("shifts a day 1.5 refused", () => assertFails(setDoc(doc(o, "bizCosts/main"), fx({ shiftsPerDay: 1.5 }))));
 await t("seller can't set fixed expenses", () => assertFails(setDoc(doc(s, "bizCosts/main"), fx())));
+// The seller's copy of a shift's fixed expenses and savings %: the owner writes it, sellers read it
+const sm = (over = {}) => ({ fixedPerShift: 533, savePct: 25, updatedAt: serverTimestamp(), ...over });
+await t("owner publishes the shift money", () => assertSucceeds(setDoc(doc(o, "shiftMoney/main"), sm())));
+await t("seller reads the shift money", () => assertSucceeds(getDoc(doc(s, "shiftMoney/main"))));
+await t("seller can't read the fixed expenses list", () => assertFails(getDoc(doc(s, "bizCosts/main"))));
+await t("kitchen can't read the shift money", () => assertFails(getDoc(doc(as("k1"), "shiftMoney/main"))));
+await t("seller can't change the shift money", () => assertFails(setDoc(doc(s, "shiftMoney/main"), sm({ fixedPerShift: 0 }))));
+await t("savings over 90% refused", () => assertFails(setDoc(doc(o, "shiftMoney/main"), sm({ savePct: 95 }))));
+await t("other fields refused", () => assertFails(setDoc(doc(o, "shiftMoney/main"), sm({ rent: 3780 }))));
 console.log(`\n${pass} passed, ${fail} failed`);
 await env.cleanup(); process.exit(fail ? 1 : 0);

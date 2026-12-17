@@ -469,6 +469,16 @@ service cloud.firestore {
 
     // The owner's running costs for the break-even (owner.html → Profit): rent a week, utilities a
     // month, gas (amount every so many days), and the share of sales spent on ingredients (estimate)
+    // What the seller sees of the money of a shift (seller.html → shift details): the fixed expenses each
+    // shift takes and the savings %, worked out on the owner dashboard (the expenses themselves stay owner-only)
+    match /shiftMoney/{id} {
+      allow read: if isAdmin() || isSeller();
+      allow write: if isAdmin() && id == 'main'
+        && request.resource.data.keys().hasOnly(['fixedPerShift','savePct','updatedAt'])
+        && amount(request.resource.data.fixedPerShift)
+        && request.resource.data.savePct is int && request.resource.data.savePct >= 0 && request.resource.data.savePct <= 90
+        && request.resource.data.updatedAt == request.time;
+    }
     match /bizCosts/{id} {
       allow read: if isAdmin();
       allow write: if isAdmin() && id == 'main'

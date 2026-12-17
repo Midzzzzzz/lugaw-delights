@@ -185,7 +185,8 @@ $("#create").onclick=async()=>{ lerr();
 
 function start(){
   subs.push(onSnapshot(doc(db,"savingsSplit","offset"), s=>{ splitOffset=s.exists()?s.data():null; if(tab==="savings") render(); }, ()=>{}));
-  subs.push(onSnapshot(doc(db,"bizCosts","main"), s=>{ bizCosts=s.exists()?s.data():null; costsLoaded=true; scheduleAutoSave(); if(tab==="profit") render(); }, ()=>{ costsLoaded=true; }));
+  subs.push(onSnapshot(doc(db,"bizCosts","main"), s=>{ bizCosts=s.exists()?s.data():null; costsLoaded=true; scheduleAutoSave(); publishShiftMoney(); if(tab==="profit") render(); }, ()=>{ costsLoaded=true; }));
+  subs.push(onSnapshot(doc(db,"shiftMoney","main"), s=>{ shiftMoneyDoc=s.exists()?s.data():{}; publishShiftMoney(); }, ()=>{}));
   subs.push(onSnapshot(query(collection(db,"staffPays"),where("applied","==",false)), s=>{ staffPays=s.docs.map(d=>({id:d.id,...d.data()})); if(tab==="attendance") render(); }, ()=>{}));
   // Staff attendance: the staff list and the duties of the last year (pay is per duty)
   subs.push(onSnapshot(collection(db,"crew"), s=>{ crew=s.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>a.name.localeCompare(b.name)); attErr=""; render(); },
@@ -917,6 +918,15 @@ function fixedList(){
 const fixedPerDay=f=>f.per==="week"?f.amount/7:f.per==="days"?f.amount/Math.max(1,f.days||1):f.amount*12/365;
 const fixedDay=()=>fixedList().reduce((t,f)=>t+fixedPerDay(f),0);
 const shiftsPerDay=()=>Math.min(6,Math.max(1,(bizCosts&&bizCosts.shiftsPerDay)||2));
+// The seller's copy of a shift's fixed expenses and savings % (shiftMoney/main), kept up to date from here
+let shiftMoneyDoc=null;
+function publishShiftMoney(){
+  if(!costsLoaded || shiftMoneyDoc==null) return;
+  const fixedPerShift=Math.min(99999,Math.round(fixedDay()/shiftsPerDay()));
+  if(shiftMoneyDoc.fixedPerShift===fixedPerShift && shiftMoneyDoc.savePct===SAVE_PCT) return;
+  shiftMoneyDoc={...shiftMoneyDoc,fixedPerShift,savePct:SAVE_PCT};
+  setDoc(doc(db,"shiftMoney","main"),{fixedPerShift,savePct:SAVE_PCT,updatedAt:serverTimestamp()}).catch(()=>{});
+}
 let fxShifts=null; // the Shifts a day being typed
 let profMonth=todayStr().slice(0,7), profData=null, profLoading=false, profErr="", profMsg="";
 async function loadProfit(){
@@ -1007,7 +1017,7 @@ $("#view").addEventListener("click",async e=>{ if(tab!=="settings") return;
   try{ const {rentWeekly,utilitiesMonthly,gasAmount,gasDays,...keep}=bizCosts||{};
     const spd=fxShifts||shiftsPerDay();
     await setDoc(doc(db,"bizCosts","main"),{...keep,ingPct:keep.ingPct??40,fixed:list,shiftsPerDay:spd,updatedAt:serverTimestamp()});
-    bizCosts={...keep,ingPct:keep.ingPct??40,fixed:list,shiftsPerDay:spd}; fxDraft=null; fxShifts=null; fxMsg="Saved."; render(true); } // shown right away (the saved copy follows)
+    bizCosts={...keep,ingPct:keep.ingPct??40,fixed:list,shiftsPerDay:spd}; fxDraft=null; fxShifts=null; publishShiftMoney(); fxMsg="Saved."; render(true); } // shown right away (the saved copy follows)
   catch(x){ fxMsg="Couldn't save: "+friendlyError(x); render(true); }
 });
 function renderProfit(){
@@ -2292,12 +2302,11 @@ function renderShifts(){
           const taken=s.cashSales+s.riderCash+s.adjustIn-s.adjustOut, earned=taken-s.payOut;
           return r("Cash sales <small class=\"muted\">(into the drawer)</small>",peso(taken))+r("Pay out","− "+peso(s.payOut))
             +r("Cash earned",peso(earned),true)
-            +r("Starting cash <small class=\"muted\">(not a sale)</small>","+ "+peso(s.startCash))+(s.payIn?r("Pay in <small class=\"muted\">(not a sale)</small>","+ "+peso(s.payIn)):"")
             +r("Expected cash in drawer",peso(s.expected),true)+r("Counted",s.counted!=null?peso(s.counted):"—")
             +(()=>{ const d=s.counted!=null?Math.round(s.counted-s.expected):0;
               return d<0?r("Cash short <small class=\"muted\">(pay out not recorded: comes off the total)</small>","− "+peso(-d))
                 :d>0?r("Cash over <small class=\"muted\">(not rung up: added to the total)</small>","+ "+peso(d)):""; })(); })()
-        :r("Starting cash <small class=\"muted\">(not a sale)</small>",peso(x.startCash??0))+`<div class="muted">Still open: the drawer is counted when the seller closes the shift.</div>`}</div>
+        :`<div class="muted">Still open: the drawer is counted when the seller closes the shift.</div>`}</div>
       ${(x.moves||[]).length?`<b style="display:block;margin-top:10px">Pay in / pay out</b><ul class="lines">${x.moves.map(m=>`<li><span class="q">${m.type==="in"?"In":"Out"}</span><span>${esc(m.note)} · ${esc(m.byName)} · ${new Date(m.at).toLocaleTimeString("en-PH",{hour:"numeric",minute:"2-digit"})}</span><span class="amt">${peso(m.amount)}</span></li>`).join("")}</ul>`:""}
       <div class="btnrow" style="margin-top:8px"><button class="btn small" data-shorders="${esc(x.id)}">See this shift's orders</button><button class="btn ghost small" data-shdel="${esc(x.id)}">Delete shift</button></div>`; };
   const rows=shown.map(x=>({x,v:shiftMoney(x)})), sum=k=>rows.reduce((a,r)=>a+(r.v.final==null?0:r.v[k]||0),0), closed=rows.filter(r=>r.v.final!=null).length;

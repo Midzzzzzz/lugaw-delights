@@ -312,6 +312,7 @@ function start(){
   subs.push(onSnapshot(collection(db,"crew"), s=>{ crew=s.docs.map(d=>({id:d.id,...d.data()})); if(tab==="staff") renderAttendance(); }, ()=>{}));
   subs.push(onSnapshot(query(collection(db,"attendance"),where("inAt",">=",Timestamp.fromMillis(Date.now()-2*86400000))), s=>{
     duties=s.docs.map(d=>({id:d.id,...d.data()})); if(tab==="staff") renderAttendance(); }, ()=>{}));
+  subs.push(onSnapshot(doc(db,"shiftMoney","main"), s=>{ if(s.exists()) shiftMoney={fixedPerShift:s.data().fixedPerShift||0,savePct:s.data().savePct??25}; renderShift(); }, ()=>{}));
   // The store is open for online orders exactly while a shift is open
   subs.push(onSnapshot(doc(db,"settings","store"), s=>{
     storeOpen=!s.exists()||s.data().open!==false; storeShiftId=s.exists()?s.data().shiftId||null:null;
@@ -1372,6 +1373,7 @@ if(BT){
 // ---------- Cashier shift ----------
 // One shift at a time for the counter. Open it with the cash in the drawer; pay in / pay out
 // cash during the shift; close it by counting the drawer. Dine-in orders need an open shift.
+let shiftMoney={fixedPerShift:0,savePct:25}; // the owner's fixed expenses per shift and savings % (shiftMoney/main)
 let shift=null, shiftOrders=[], shiftPre=[], shiftTagged=[], stopShiftOrders=null, shiftForm="", shiftMsg="", shiftDraft={}, lastClosed=null;
 const plural=(n,w)=>`${n} ${w}${n===1?"":"s"}`;
 const SHIFT_REASONS={in:["Change fund","Owner added cash"],out:["Bought supplies","Bought ice","Owner took cash","Paid rider"]};
@@ -1462,16 +1464,18 @@ const diffText=d=>d==null?"":d===0?`<span style="color:var(--ok)">Cash is exact<
 function shiftTable(s){
   const row=(l,v,b)=>`<div${b?' class="grand"':""}><span>${l}</span><span>${v}</span></div>`;
   return `<div class="totals" style="margin-top:8px;max-width:420px">
-    ${row("Starting cash",peso(s.startCash||0))}
     ${row("+ Cash sales",peso((s.cashSales||0)+(s.riderCash||0)+(s.adjustIn||0)-(s.adjustOut||0)))}
     ${s.payIn?row("+ Pay in",peso(s.payIn)):""}${row("− Pay out",peso(s.payOut||0))}
-    ${row("Expected cash in drawer",peso(s.expected),true)}
+    ${row("Expected cash in drawer <small class=\"muted\">(with the starting cash)</small>",peso(s.expected),true)}
     ${row("Expected GCash",peso(s.gcashSales),true)}
     ${s.unpaidCount?row(`Not paid yet (${s.unpaidCount})`,peso(s.unpaid)):""}${row("Foodpanda / Grab sales",peso(s.platformSales||0))}<div class="muted" style="font-size:.8rem">Paid out weekly by the platforms, not in the drawer or GCash.</div>
-    ${(()=>{ // the same 50% the owner's Savings saves when the shift closes: half of all sales after pay out
-      const net=(s.cashSales||0)+(s.riderCash||0)+(s.adjustIn||0)-(s.adjustOut||0)+(s.gcashSales||0)+(s.platformSales||0)+(s.unpaid||0)-(s.payOut||0);
-      return row("Goes to savings (50%)",peso(Math.max(0,Math.floor(net*0.5))),true)
-        +`<div class="muted" style="font-size:.8rem">Half of ${peso(Math.max(0,net))} (all sales minus pay out). Saved to the owner's savings when the shift closes.</div>`; })()}
+    ${(()=>{ // the money for stocks, worked out like the owner's Money list: Sales − pay out − fixed expenses − savings
+      const sales=(s.cashSales||0)+(s.riderCash||0)+(s.adjustIn||0)-(s.adjustOut||0)+(s.gcashSales||0)+(s.platformSales||0), out=s.payOut||0, fixed=shiftMoney.fixedPerShift, pct=shiftMoney.savePct;
+      const save=Math.round(Math.max(0,sales-out-fixed)*pct/100), left=sales-out-fixed-save, neg=n=>n?"− "+peso(n):peso(0);
+      return `<div style="border-top:1px dashed var(--line);margin:8px 0 4px"></div><b style="display:block">Money for stocks</b>`
+        +row("Sales <small class=\"muted\">(cash + GCash + Foodpanda)</small>",peso(sales))+row("Pay out",neg(out))+row("Fixed expenses",neg(fixed))+row(`${pct}% savings`,neg(save))
+        +row("Can be used for stocks",left<0?"− "+peso(-left):peso(left),true)
+        +`<div class="muted" style="font-size:.8rem">${s.counted==null?"So far: the final amount is when the shift is closed.":"For this shift."} Only this amount can be used to buy stocks.</div>`; })()}
     ${s.counted!=null?row("Counted cash",peso(s.counted))+`<div>${diffText(s.counted-s.expected)}</div>`:""}</div>`;
 }
 $("#shiftCard").addEventListener("input",e=>{
