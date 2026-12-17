@@ -394,7 +394,7 @@ function render(force){
       ${bd.money.unpaid?ln("Not paid yet",null,peso(bd.money.unpaid),"m-unpaid"):""}
       ${ln("Total",null,peso(bd.total-bd.payOut),null,"tot")}</section>`;
   const pending=sellers.filter(s=>s.status==="pending").length+kitchen.filter(k=>k.status==="pending").length+riders.filter(r=>r.status==="pending").length;
-  $("#tabs").innerHTML=[["sales","Sales"],["orders","Orders",orders.length],["shifts","Shifts",allShifts.filter(x=>!x.closedAt).length],["savings","Savings"],["attendance","Attendance",duties.filter(d=>!d.outAt&&!d.byOwner).length],["analytics","Analytics"],["menu","Menu"],["team","Staff & riders",pending],["reports","Reports",reports.filter(r=>r.status==="open").length],["settings","Shop settings"]]
+  $("#tabs").innerHTML=[["sales","Sales"],["orders","Orders",orders.length],["shifts","Shifts",allShifts.filter(x=>!x.closedAt).length],["savings","Savings"],["profit","Profit"],["attendance","Attendance",duties.filter(d=>!d.outAt&&!d.byOwner).length],["analytics","Analytics"],["menu","Menu"],["team","Staff & riders",pending],["reports","Reports",reports.filter(r=>r.status==="open").length],["settings","Shop settings"]]
     .map(([id,l,n])=>`<button class="${tab===id?"on":""}" data-tab="${id}">${l}${n?`<span class="count">${n}</span>`:""}</button>`).join("");
   if(tab==="sales") renderSales(done);
   else if(tab==="orders") renderOrders();
@@ -403,6 +403,7 @@ function render(force){
   else if(tab==="savings") renderSavings();
   else if(tab==="attendance") renderAttendance();
   else if(tab==="analytics") renderAnalytics();
+  else if(tab==="profit") renderProfit();
   else if(tab==="shifts") renderShifts();
   else if(tab==="menu"){ watchPhotos(); renderMenu(); }
   else if(tab==="inventory") renderInventory();
@@ -879,6 +880,94 @@ const dms=t=>t?.toMillis?.()??null;
 const inPayPeriod=(d,p)=>{ const t=dms(d.inAt)??Date.now(); return (t>=p.from && t<p.to) || (t<p.from && !d.paidAt); };
 const sameDate=(a,b)=>a!=null&&b!=null&&new Date(a).toDateString()===new Date(b).toDateString();
 const hmOf=t=>t==null?"":new Date(t).toLocaleTimeString("en-PH",{hour:"numeric",minute:"2-digit"});
+// ---------- Profit (kita) ----------
+// A month's real profit: all sales − pay outs from the drawer ± cash over / short − stocks bought (with
+// the half of the sales kept for stocks, recorded in stockBuys) − the expenses paid from the savings
+// (rent, utilities, salaries…). Also how the half kept for stocks compares with what was spent on stocks.
+let profMonth=todayStr().slice(0,7), profData=null, profLoading=false, profErr="", profMsg="";
+async function loadProfit(){
+  if(profLoading) return; profLoading=true; profErr="";
+  const want=profMonth, a=new Date(want+"-01T00:00"), b=new Date(a.getFullYear(),a.getMonth()+1,1);
+  try{
+    const [o,p,sh,sb]=await Promise.all([
+      getDocs(query(collection(db,"orders"),where("createdAt",">=",Timestamp.fromDate(a)),where("createdAt","<",Timestamp.fromDate(b)))),
+      getDocs(query(collection(db,"orders"),where("preorder","==",true),where("deliverOn",">=",ymdOf(addDays(a,-1))),where("deliverOn","<=",ymdOf(b)))),
+      getDocs(query(collection(db,"shifts"),where("openedAt",">=",Timestamp.fromDate(a)),where("openedAt","<",Timestamp.fromDate(b)))),
+      getDocs(query(collection(db,"stockBuys"),where("date",">=",want+"-01"),where("date","<=",want+"-31")))]);
+    const inM=t=>t!=null&&t>=+a&&t<+b;
+    const list=[...o.docs.map(d=>d.data()).filter(x=>!x.preorder&&(isDone(x)||(platformName(x)&&x.status!=="cancelled"))),
+      ...p.docs.map(d=>d.data()).filter(x=>isDone(x)&&inM(saleAt(x)?.toMillis?.()))];
+    const shifts=sh.docs.map(d=>d.data());
+    const payOut=shifts.reduce((t,x)=>t+(x.moves||[]).filter(m=>m.type==="out").reduce((s,m)=>s+(m.amount||0),0),0);
+    const diff=shifts.reduce((t,x)=>{ const c=x.countedCash??x.summary?.counted, e=x.summary?.expected; return t+(!x.past&&c!=null&&e!=null?Math.round(c-e):0); },0);
+    profData={month:want,bd:salesBreakdown(list,0),payOut,diff,buys:sb.docs.map(d=>({id:d.id,...d.data()})).sort((x,y)=>x.date===y.date?0:x.date<y.date?1:-1),at:Date.now()};
+  }catch(x){ profErr="Couldn't load: "+friendlyError(x); }
+  profLoading=false; if(tab==="profit") render(true);
+}
+function renderProfit(){
+  const months=[]; { const d=new Date(); d.setDate(1); for(let i=0;i<12;i++){ months.push(ymd(d).slice(0,7)); d.setMonth(d.getMonth()-1); } }
+  const mName=m=>new Date(m+"-01T00:00").toLocaleDateString("en-PH",{month:"long",year:"numeric"});
+  const head=`<div class="toolbar" style="margin-top:12px;justify-content:space-between"><select id="prof-month" aria-label="Month" style="width:auto">${months.map(m=>`<option value="${m}"${m===profMonth?" selected":""}>${mName(m)}</option>`).join("")}</select>
+    <button class="btn ghost small" type="button" data-prof-refresh>Refresh</button></div>`;
+  if(profErr){ $("#view").innerHTML=head+`<div class="flag" style="margin-top:12px">${esc(profErr)}</div>`; return; }
+  if(!profData||profData.month!==profMonth){ loadProfit(); $("#view").innerHTML=head+`<p class="muted" style="margin-top:12px">Loading…</p>`; return; }
+  const P=profData, sales=P.bd.total, inMonth=e=>monthOf(e.date)===profMonth;
+  const exps=ledger.filter(e=>e.type==="expense"&&inMonth(e)), byCat=new Map();
+  exps.forEach(e=>byCat.set(e.category||"Other",(byCat.get(e.category||"Other")||0)+e.amount));
+  const expTotal=exps.reduce((t,e)=>t+e.amount,0), saved=ledger.filter(e=>e.type==="saving"&&inMonth(e)).reduce((t,e)=>t+e.amount,0);
+  const stocks=P.buys.reduce((t,x)=>t+x.amount,0), profit=sales-P.payOut+P.diff-stocks-expTotal;
+  const kept=sales-P.payOut+P.diff-saved; // the half of the sales not put in the savings: for stocks
+  const ln=(l,v,cls="")=>`<div class="ln ${cls}"><span>${l}</span><span class="c"></span><b>${v}</b></div>`;
+  const neg=n=>"− "+peso(n);
+  $("#view").innerHTML=head+`
+  <div class="stats" style="margin-top:12px">
+    <div class="stat"><b style="color:${profit>=0?"var(--ok)":"var(--brand-deep)"}">${profit<0?"− ":""}${peso(Math.abs(profit))}</b><span>${profit>=0?"Profit":"Loss"} in ${esc(mName(profMonth))}</span></div>
+    <div class="stat"><b>${peso(sales)}</b><span>Sales</span></div>
+    <div class="stat"><b>${peso(stocks+expTotal+P.payOut)}</b><span>Costs</span></div>
+  </div>
+  ${!P.buys.length?`<p class="flag" style="margin:12px 0 0">No stocks recorded for this month yet, so the profit shows too high. Add what was bought below (sellers can also add it: Stocks bought).</p>`:""}
+  ${profMsg?`<p class="flag" style="margin:12px 0 0">${esc(profMsg)}</p>`:""}
+  <section class="sum card" style="margin-top:12px"><h2>How it's worked out</h2>
+    ${ln("Sales <small class=\"muted\">(cash, GCash, Foodpanda / Grab)</small>",peso(sales))}
+    ${ln("Pay out from the drawer",neg(P.payOut),"minus")}
+    ${P.diff?ln(P.diff<0?"Cash short":"Cash over",P.diff<0?neg(-P.diff):"+ "+peso(P.diff),P.diff<0?"minus":""):""}
+    ${ln(`Stocks bought <small class="muted">(${P.buys.length} ${P.buys.length===1?"entry":"entries"})</small>`,neg(stocks),"minus")}
+    ${[...byCat.entries()].sort((a,b)=>b[1]-a[1]).map(([c,v])=>ln(`${esc(c)} <small class="muted">(from Savings)</small>`,neg(v),"minus")).join("")}
+    ${ln(profit>=0?"Profit":"Loss",(profit<0?"− ":"")+peso(Math.abs(profit)),"tot")}
+  </section>
+  <section class="sum card" style="margin-top:12px"><h2>The half for stocks</h2>
+    ${ln("Kept for stocks <small class=\"muted\">(sales not put in the savings)</small>",peso(kept))}
+    ${ln("Spent on stocks",neg(stocks),"minus")}
+    ${ln(kept-stocks>=0?"Left from it":"Spent more than kept",(kept-stocks<0?"− ":"")+peso(Math.abs(kept-stocks)),"tot")}
+    <p class="muted" style="margin:6px 0 0;font-size:.85rem">Savings this month: saved ${peso(saved)} · spent ${peso(expTotal)}.</p>
+  </section>
+  <section class="card" style="margin-top:12px"><h2 style="color:var(--brand-deep);font-size:1.1rem;margin:0">Stocks bought</h2>
+    <form id="buyForm" class="btnrow" novalidate style="margin-top:8px;align-items:end">
+      <label class="f" for="pb-date">Date<input type="date" id="pb-date" value="${profMonth===todayStr().slice(0,7)?todayStr():profMonth+"-01"}" max="${todayStr()}"></label>
+      <label class="f" for="pb-note">What<input id="pb-note" maxlength="120" placeholder="e.g. 2 sacks rice, 1 tray eggs"></label>
+      <label class="f" for="pb-amt">Amount (₱)<input id="pb-amt" type="number" inputmode="numeric" min="1" step="1" style="width:120px"></label>
+      <button class="btn" type="submit">Add</button></form>
+    <div class="tablewrap"><table class="orders"><tbody>${P.buys.map(x=>`<tr><td>${esc(new Date(x.date+"T00:00").toLocaleDateString("en-PH",{month:"short",day:"numeric"}))}</td><td>${esc(x.note)}<div class="muted" style="font-size:.8rem">${esc(x.byName||"")}</div></td>
+      <td class="n">${peso(x.amount)}</td><td><button class="btn ghost small" type="button" data-buy-del="${esc(x.id)}">Delete</button></td></tr>`).join("")
+      ||`<tr><td class="muted">None yet.</td></tr>`}</tbody></table></div></section>`;
+}
+$("#view").addEventListener("change",e=>{ if(e.target.id==="prof-month"){ profMonth=e.target.value; profMsg=""; document.activeElement?.blur(); render(true); } });
+$("#view").addEventListener("click",async e=>{ if(tab!=="profit") return;
+  if(e.target.closest("[data-prof-refresh]")){ profData=null; render(true); return; }
+  const b=e.target.closest("[data-buy-del]"); if(!b) return;
+  const x=profData?.buys.find(y=>y.id===b.dataset.buyDel); if(!x || !confirm(`Delete "${x.note}" (${peso(x.amount)})?`)) return;
+  try{ await deleteDoc(doc(db,"stockBuys",x.id)); profData=null; render(true); }catch(err){ profMsg="Couldn't delete: "+friendlyError(err); render(true); }
+});
+$("#view").addEventListener("submit",async e=>{ if(e.target.id!=="buyForm") return; e.preventDefault();
+  const date=$("#pb-date").value, note=$("#pb-note").value.trim().replace(/\s+/g," "), amount=Math.floor(Number($("#pb-amt").value));
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||date>todayStr()){ profMsg="Pick the date (not in the future)."; return render(true); }
+  if(!note){ profMsg="Type what was bought."; return render(true); }
+  if(!(amount>0)){ profMsg="Type the amount."; return render(true); }
+  try{ await setDoc(doc(collection(db,"stockBuys")),{date,amount,note,by:auth.currentUser.uid,byName:"Owner",createdAt:serverTimestamp()});
+    profMsg=""; profMonth=date.slice(0,7); profData=null; document.activeElement?.blur(); render(true); }
+  catch(x){ profMsg="Couldn't save: "+friendlyError(x); render(true); }
+});
+
 // ---------- Analytics ----------
 // Customer page visits (saved by the server once a day per phone, with the approximate city), the
 // first item added to the cart, and the online orders (delivery and pickup) of the days chosen.

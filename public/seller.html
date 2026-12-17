@@ -115,12 +115,22 @@
         <button class="btn small" id="dineBtn">+ Order</button>
         <button class="btn small" id="soundBtn">Turn on order alerts</button>
         <button class="btn ghost small" id="menuOffBtn">Out of stock</button>
+        <button class="btn ghost small" id="buyBtn">Stocks bought</button>
         <button class="btn ghost small" id="printerBtn" hidden>Printer</button>
         <button class="btn ghost small" id="drawerBtn" hidden>Open drawer</button>
       </div>
     </div>
     <div class="card" id="printerPanel" hidden style="margin-top:12px"></div>
     <div class="card" id="menuOffPanel" hidden style="margin-top:12px"></div>
+    <form class="card" id="buyPanel" hidden novalidate style="margin-top:12px;display:grid;gap:8px">
+      <div class="toolbar" style="justify-content:space-between"><h2 style="color:var(--brand-deep);font-size:1.15rem;margin:0">Stocks bought</h2>
+        <button class="btn ghost small" type="button" id="buyClose">Close</button></div>
+      <p class="muted" style="margin:0;font-size:.85rem">What was bought for the store today, with the money for stocks (not from the drawer: that's a Pay out).</p>
+      <div class="btnrow" style="align-items:end">
+        <label class="f" for="buy-note">What<input id="buy-note" maxlength="120" placeholder="e.g. 2 sacks rice, 1 tray eggs"></label>
+        <label class="f" for="buy-amt">Amount (₱)<input id="buy-amt" type="number" inputmode="numeric" min="1" step="1" style="width:130px"></label>
+        <button class="btn" type="submit">Save</button></div>
+      <p id="buyMsg" style="margin:0" role="status"></p></form>
     <div class="card" id="shiftCard" style="margin-top:12px"></div>
     <div class="card" id="dinePanel" hidden style="margin-top:12px">
       <div class="dine-head"><h2 style="color:var(--brand)" id="dineTitle">New order</h2>
@@ -539,6 +549,22 @@ function renderMenuOff(){
       return `<button type="button" class="btn small${out?"":" ghost"}" data-moff="${esc(g.id)}" aria-pressed="${out}"${menuOffBusy?" disabled":""}>${esc(g.name)} · ${out?"Out":"In stock"}</button>`; }).join("")||`<span class="muted">No ingredients set in the recipes yet (Owner → Menu).</span>`}</div>
     <p style="margin:10px 0 0;font-size:.9rem">${soldNow.length?`<b>Sold out now (${soldNow.length}):</b> ${soldNow.map(esc).join(", ")}`:`<span class="muted">Nothing is sold out.</span>`}</p>`}`;
 }
+// Stocks bought: recorded for the owner's Profit tab
+$("#buyBtn").onclick=()=>{ const p=$("#buyPanel"); p.hidden=!p.hidden; $("#buyMsg").textContent=""; if(!p.hidden){ p.scrollIntoView({behavior:"smooth",block:"start"}); $("#buy-note").focus(); } };
+$("#buyClose").onclick=()=>{ $("#buyPanel").hidden=true; };
+$("#buyPanel").onsubmit=async e=>{
+  e.preventDefault();
+  const note=$("#buy-note").value.trim().replace(/\s+/g," "), amount=Math.floor(Number($("#buy-amt").value)), msg=$("#buyMsg");
+  if(!note){ msg.className="err"; msg.textContent="Type what was bought."; return; }
+  if(!(amount>0)){ msg.className="err"; msg.textContent="Type the amount."; return; }
+  const btn=e.target.querySelector("[type=submit]"); btn.disabled=true;
+  try{
+    const d=new Date(), date=d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0");
+    await setDoc(doc(collection(db,"stockBuys")),{date,amount,note,by:me.uid,byName:myName,createdAt:serverTimestamp()});
+    $("#buy-note").value=""; $("#buy-amt").value=""; msg.className=""; msg.innerHTML=`<span style="color:var(--ok);font-weight:700">Saved: ${esc(note)} · ${peso(amount)}</span>`;
+  }catch(x){ msg.className="err"; msg.textContent="Couldn't save: "+friendlyError(x); }
+  finally{ btn.disabled=false; }
+};
 $("#menuOffBtn").onclick=()=>{ const p=$("#menuOffPanel"); p.hidden=!p.hidden; renderMenuOff(); if(!p.hidden) p.scrollIntoView({behavior:"smooth",block:"start"}); };
 $("#menuOffPanel").addEventListener("click",async e=>{
   const b=e.target.closest("[data-moff],[data-mcat]"); if(!b) return;
