@@ -2213,7 +2213,7 @@ function nums(x){
   return { sales, out, total, final:total==null?null:total+d };
 }
 // The Money list: Sales (cash + GCash + Foodpanda / Grab) − the shift's share of the fixed expenses
-// − 25% savings − pay out = Final sales (what's left for the stocks)
+// − 25% savings (of the sales after the fixed expenses) − pay out = Final sales (what's left for the stocks)
 const SAVE_PCT=25;
 function shiftMoney(x){
   const o=x.overview, sales=o?o.money.cash+o.money.gcash+o.money.platform:x.summary?x.summary.sales:null;
@@ -2221,7 +2221,7 @@ function shiftMoney(x){
   const fixed=a==null?0:Math.round(fixedDay()*Math.max(0,b-a)/86400000);
   const out=(x.moves||[]).filter(m=>m.type==="out").reduce((t,m)=>t+(m.amount||0),0);
   if(sales==null) return {sales:null,fixed,save:null,out,final:null};
-  const save=Math.round(sales*SAVE_PCT/100);
+  const save=Math.round(Math.max(0,sales-fixed)*SAVE_PCT/100); // 25% of what's left after the fixed expenses
   return {sales,fixed,save,out,final:sales-fixed-save-out};
 }
 const minus=n=>n?"− "+peso(n):peso(0), signed=n=>n<0?"− "+peso(-n):peso(n);
@@ -2247,7 +2247,7 @@ function shiftsReportHTML(){
     <table><thead>
       <tr class="pagehead"><th colspan="7"><div class="head"><img src="${location.origin}/logo.jpg" alt=""><div><h1>${esc(SHOP.name)}</h1><div>${esc(SHOP.receiptAddress||SHOP.pickupAddress||"")} · ${esc(SHOP.phone||"")}</div></div></div>
         <h2>Money report</h2><div class="muted">${esc(period)} · ${plural(list.length,"shift")} · Printed ${esc(new Date().toLocaleString("en-PH",{dateStyle:"medium",timeStyle:"short"}))}</div>
-        <div class="how">Sales = Cash + GCash + Foodpanda / Grab. Final sales = Sales − fixed expenses (the shift's share) − ${SAVE_PCT}% savings − pay out: what's left for the stocks.</div></th></tr>
+        <div class="how">Sales = Cash + GCash + Foodpanda / Grab. Savings = ${SAVE_PCT}% of (Sales − fixed expenses). Final sales = Sales − fixed expenses (the shift's share) − savings − pay out: what's left for the stocks.</div></th></tr>
       <tr><th>Opened</th><th>Closed</th><th class="n">Sales</th><th class="n">Fixed expenses</th><th class="n">${SAVE_PCT}% savings</th><th class="n">Pay out</th><th class="n">Final sales</th></tr></thead><tbody>
       ${rows.map(({x,v})=>`<tr><td>${esc(t(x.openedAt))}</td><td>${x.closedAt?esc(t(x.closedAt)):"open now"}</td>
         <td class="n">${v.sales==null?"—":peso(v.sales)}</td><td class="n">${minus(v.fixed)}</td><td class="n">${v.save==null?"—":minus(v.save)}</td><td class="n">${minus(v.out)}</td>
@@ -2299,7 +2299,7 @@ function renderShifts(){
   $("#view").innerHTML=`<div class="card" style="margin-top:12px">
     <div class="toolbar" style="justify-content:space-between"><h2 style="color:var(--brand-deep)">Money</h2>
       ${allShifts.length?`<button class="btn small" type="button" data-shprint>Print / PDF</button>`:""}</div>
-    <p class="muted" style="font-size:.85rem;margin:4px 0 8px">Sales (cash + GCash + Foodpanda) − fixed expenses − ${SAVE_PCT}% savings − pay out = Final sales, for the stocks. Tap a shift for its details.</p>
+    <p class="muted" style="font-size:.85rem;margin:4px 0 8px">Sales (cash + GCash + Foodpanda) − fixed expenses − ${SAVE_PCT}% savings (of the sales after fixed expenses) − pay out = Final sales, for the stocks. Tap a shift for its details.</p>
     ${fixedList().length?"":`<div class="flag">No fixed expenses set yet. <button class="btn small" type="button" data-goto="settings">Set fixed expenses</button></div>`}
     ${shiftsErr?`<div class="flag">${esc(shiftsErr)}</div>`:""}
     <div class="tablewrap"><table class="orders shiftlist"><thead><tr><th>Opened</th><th>Closed</th><th class="n">Sales</th><th class="n">Fixed expenses</th><th class="n">${SAVE_PCT}% savings</th><th class="n">Pay out</th><th class="n">Final sales</th></tr></thead>
