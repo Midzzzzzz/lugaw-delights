@@ -32,6 +32,11 @@ await t("unknown part refused", () => assertFails(setDoc(doc(o, "ledger/f4"), en
 await t("expense paid with GCash", () => assertSucceeds(setDoc(doc(o, "ledger/f5"), entry({ type: "expense", amount: 300, category: "Salaries", note: "Salary", paidFrom: "gcash" }))));
 await t("expense paid with something unknown refused", () => assertFails(setDoc(doc(o, "ledger/f6"), entry({ type: "expense", amount: 300, category: "Salaries", note: "x", paidFrom: "bank" }))));
 await t("saving can't have paidFrom", () => assertFails(setDoc(doc(o, "ledger/f7"), entry({ paidFrom: "cash" }))));
+// Accounts → Savings: an expense says which fund it's taken from
+await t("expense from the fixed expenses fund", () => assertSucceeds(setDoc(doc(o, "ledger/g1"), entry({ type: "expense", amount: 3780, category: "Rent", note: "Rent", fund: "bills" }))));
+await t("expense from the 25% savings", () => assertSucceeds(setDoc(doc(o, "ledger/g2"), entry({ type: "expense", amount: 500, category: "Equipment", note: "Fan", fund: "savings" }))));
+await t("unknown fund refused", () => assertFails(setDoc(doc(o, "ledger/g3"), entry({ type: "expense", amount: 500, category: "Other", note: "x", fund: "family" }))));
+await t("saving can't have a fund", () => assertFails(setDoc(doc(o, "ledger/g4"), entry({ fund: "bills" }))));
 await t("owner corrects where the savings are", () => assertSucceeds(setDoc(doc(o, "savingsSplit/offset"), { platform: -500, gcash: 200, cash: 300, at: serverTimestamp(), by: "owner" })));
 await t("a correction that changes the balance refused", () => assertFails(setDoc(doc(o, "savingsSplit/offset"), { platform: 0, gcash: 200, cash: 300, at: serverTimestamp(), by: "owner" })));
 await t("seller can't read the correction", () => assertFails(getDoc(doc(as("s1"), "savingsSplit/offset"))));

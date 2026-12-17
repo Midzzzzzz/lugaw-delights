@@ -34,6 +34,7 @@
 .toolbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 .chip{border:2px solid var(--line);background:var(--surface);color:var(--fg);font-weight:700;border-radius:99px;padding:5px 12px;cursor:pointer;font-size:.88rem}
 .chip.on{border-color:var(--brand);background:var(--brand);color:var(--on-brand)}
+.subtabs{padding:10px 0 2px}
 .custom{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
 .custom input{width:auto;padding:5px 8px;font-size:.88rem}
 .panels{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:12px;margin-top:12px}
@@ -123,6 +124,7 @@ table.inv input{width:90px;text-align:right;padding:5px 8px}
     <!-- Sold through: where the sales came from. Money: where that money is now. Both add up to the same total. -->
     <div class="sumgrid" id="summary"></div>
     <div class="tabs" id="tabs"></div>
+    <div class="chips subtabs" id="subtabs" hidden></div>
     <div id="view"></div>
   </div>
 </div>
@@ -145,6 +147,8 @@ const attOpen=new Set(); // Attendance: folded sections the owner opened
 let crew=[], duties=[], attErr="", attMsg="", attPeriod=null, attStaff=""; // staff attendance (see "Staff attendance & pay")
 let ledger=[], ledgerErr="", agreements={}, store={}, deliveryFees=null, feesSaved=false, feesErr="", reports=[], reportsErr="", subs=[], ordersSub=null, orders=[], sellers=[], kitchen=[], riders=[], contacts={}, open=null, teamErr="";
 let range="shift", pickedShift=null, tab="shifts", filter="all", search="";
+const ACCOUNTS=[["shifts","Shifts"],["savings","Savings"]]; // the Accounts tab and its sub-tabs
+let accTab="shifts";
 setupAlerts();
 const show=v=>["loginForm","notAdmin","dash"].forEach(id=>$("#"+id).hidden=id!==v);
 $("#setup").innerHTML=setupNotice();
@@ -401,13 +405,16 @@ function render(force){
         return ln(`Fixed expenses <small class="muted">(${days<1?Math.round(days*24)+" hours":(Math.round(days*10)/10)+" days"}' share)</small>`,null,"− "+peso(share),null,"minus")
           +ln("Left after fixed expenses",null,(left<0?"− ":"")+peso(Math.abs(left)),null,"tot"); })()}</section>`;
   const pending=sellers.filter(s=>s.status==="pending").length+kitchen.filter(k=>k.status==="pending").length+riders.filter(r=>r.status==="pending").length;
-  $("#tabs").innerHTML=[["shifts","Money",allShifts.filter(x=>!x.closedAt).length],["orders","Orders",orders.length],["attendance","Attendance",duties.filter(d=>!d.outAt&&!d.byOwner).length],["analytics","Analytics"],["menu","Menu"],["team","Staff & riders",pending],["reports","Reports",reports.filter(r=>r.status==="open").length],["settings","Shop settings"]]
-    .map(([id,l,n])=>`<button class="${tab===id?"on":""}" data-tab="${id}">${l}${n?`<span class="count">${n}</span>`:""}</button>`).join("");
+  const inAcc=ACCOUNTS.some(([k])=>k===tab); if(inAcc) accTab=tab;
+  $("#subtabs").hidden=!inAcc;
+  $("#subtabs").innerHTML=inAcc?ACCOUNTS.map(([k,l])=>`<button class="chip${tab===k?" on":""}" data-tab="${k}">${l}</button>`).join(""):"";
+  $("#tabs").innerHTML=[[accTab,"Accounts",allShifts.filter(x=>!x.closedAt).length],["orders","Orders",orders.length],["attendance","Attendance",duties.filter(d=>!d.outAt&&!d.byOwner).length],["analytics","Analytics"],["menu","Menu"],["team","Staff & riders",pending],["reports","Reports",reports.filter(r=>r.status==="open").length],["settings","Shop settings"]]
+    .map(([id,l,n])=>`<button class="${tab===id||(l==="Accounts"&&inAcc)?"on":""}" data-tab="${id}">${l}${n?`<span class="count">${n}</span>`:""}</button>`).join("");
   if(tab==="sales") renderSales(done);
   else if(tab==="orders") renderOrders();
   else if(tab==="team") renderTeam();
   else if(tab==="reports") renderReports();
-  else if(tab==="savings") renderSavings();
+  else if(tab==="savings") renderFunds();
   else if(tab==="attendance") renderAttendance();
   else if(tab==="analytics") renderAnalytics();
   else if(tab==="profit") renderProfit();
@@ -416,7 +423,9 @@ function render(force){
   else if(tab==="inventory") renderInventory();
   else renderSettings();
 }
-$("#tabs").addEventListener("click",e=>{ const b=e.target.closest("[data-tab]"); if(b){ tab=b.dataset.tab; if(tab!=="orders") kindFilter=null; render(); } });
+const pickTab=e=>{ const b=e.target.closest("[data-tab]"); if(b){ tab=b.dataset.tab; if(tab!=="orders") kindFilter=null; render(); } };
+$("#tabs").addEventListener("click",pickTab);
+$("#subtabs").addEventListener("click",pickTab);
 $("#summary").addEventListener("click",e=>{ const b=e.target.closest("[data-kind]"); if(!b) return; kindFilter=b.dataset.kind; tab="orders"; render(); $("#tabs").scrollIntoView({behavior:"smooth",block:"start"}); });
 // The orders behind a line of the summary (kindFilter), exactly the ones it counted
 let kindFilter=null;
@@ -2202,7 +2211,7 @@ function watchShiftOrders(){
   if(liveOrdersFrom!=null && liveOrdersFrom<=from) return;
   stopLiveOrders?.(); liveOrdersFrom=from;
   stopLiveOrders=onSnapshot(query(collection(db,"orders"),where("createdAt",">=",Timestamp.fromMillis(from))),
-    q=>{ liveOrders=q.docs.map(d=>({id:d.id,...d.data()})); if(tab==="shifts") render(); }, ()=>{});
+    q=>{ liveOrders=q.docs.map(d=>({id:d.id,...d.data()})); if(tab==="shifts"||tab==="savings") render(); }, ()=>{});
   subs.push(()=>{ stopLiveOrders?.(); stopLiveOrders=null; liveOrdersFrom=null; liveOrders=null; });
 }
 function liveSummary(x){
@@ -2311,7 +2320,7 @@ function renderShifts(){
       <div class="btnrow" style="margin-top:8px"><button class="btn small" data-shorders="${esc(x.id)}">See this shift's orders</button><button class="btn ghost small" data-shdel="${esc(x.id)}">Delete shift</button></div>`; };
   const rows=shown.map(x=>({x,v:shiftMoney(x)})), sum=k=>rows.reduce((a,r)=>a+(r.v.final==null?0:r.v[k]||0),0), closed=rows.filter(r=>r.v.final!=null).length;
   $("#view").innerHTML=`<div class="card" style="margin-top:12px">
-    <div class="toolbar" style="justify-content:space-between"><h2 style="color:var(--brand-deep)">Money</h2>
+    <div class="toolbar" style="justify-content:space-between"><h2 style="color:var(--brand-deep)">Shifts</h2>
       ${allShifts.length?`<button class="btn small" type="button" data-shprint>Print / PDF</button>`:""}</div>
     <p class="muted" style="font-size:.85rem;margin:4px 0 8px">Sales (cash + GCash + Foodpanda) − pay out − fixed expenses − ${SAVE_PCT}% savings (of the sales after pay out and fixed expenses) = Final sales, for the stocks. Worked out when each shift is closed. Tap a shift for its details.</p>
     ${fixedList().length?"":`<div class="flag">No fixed expenses set yet. <button class="btn small" type="button" data-goto="settings">Set fixed expenses</button></div>`}
@@ -2331,6 +2340,71 @@ function renderShifts(){
       <div><span>${SAVE_PCT}% savings</span><span>${minus(sum("save"))}</span></div>
       <div class="grand"><span>Final sales <small class="muted">(for the stocks)</small></span><span>${signed(sum("final"))}</span></div></div>`:""}</div>`;
 }
+// ---------- Accounts → Savings ----------
+// Two funds filled by every closed shift (see shiftMoney): its fixed expenses and its 25% savings.
+// Expenses are taken from the fund picked (older expenses, from before the funds, count as fixed expenses).
+let fundMonth="all", fundMsg="";
+const fundOf=e=>e.fund==="savings"?"savings":"bills";
+function fundRows(){
+  const t=v=>v?.toDate?.()?.toLocaleString("en-PH",{month:"short",day:"numeric",hour:"numeric",minute:"2-digit"})||"";
+  const shifts=allShifts.filter(x=>x.closedAt).map(x=>{ const v=shiftMoney({...x,summary:liveSummary(x),overview:shiftOverview(x)});
+    return v.final==null?null:{kind:"shift",at:x.closedAt.toMillis(),date:ymd(businessDate(x.closedAt.toDate())),label:`Shift ${t(x.openedAt)} – ${t(x.closedAt)}`,bills:v.fixed,savings:v.save}; }).filter(Boolean);
+  const spent=ledger.filter(e=>e.type==="expense").map(e=>({kind:"expense",id:e.id,at:new Date(e.date+"T12:00").getTime()+(e.createdAt?.toMillis?.()||0)%43200000,date:e.date,
+    label:`${e.category||"Expense"}${e.note?" · "+e.note:""}`,old:!e.fund,[fundOf(e)]:-e.amount}));
+  return [...shifts,...spent].sort((a,b)=>b.at-a.at);
+}
+function renderFunds(){
+  watchShiftOrders();
+  const rows=fundRows(), sum=(k,l=rows)=>l.reduce((a,r)=>a+(r[k]||0),0);
+  const inSum=(k,sign)=>rows.reduce((a,r)=>a+((r[k]||0)*sign>0?r[k]:0),0);
+  const months=[...new Set(rows.map(r=>r.date.slice(0,7)))].sort().reverse();
+  const mName=m=>new Date(m+"-01T00:00").toLocaleDateString("en-PH",{month:"long",year:"numeric"});
+  const shown=fundMonth==="all"?rows:rows.filter(r=>r.date.startsWith(fundMonth));
+  const amt=n=>n==null||n===0?`<span class="muted">—</span>`:n>0?`<span style="color:var(--ok)">+ ${peso(n)}</span>`:`<span style="color:var(--brand-deep)">− ${peso(-n)}</span>`;
+  const bal=n=>n<0?"− "+peso(-n):peso(n);
+  $("#view").innerHTML=`${ledgerErr?`<div class="flag" style="margin-top:12px">${esc(ledgerErr)}</div>`:""}
+  <div class="stats" style="margin-top:12px">
+    <div class="stat"><b>${bal(sum("bills"))}</b><span>Fixed expenses</span><small class="muted">set aside ${peso(inSum("bills",1))} · spent ${peso(-inSum("bills",-1))}</small></div>
+    <div class="stat"><b>${bal(sum("savings"))}</b><span>${SAVE_PCT}% savings</span><small class="muted">set aside ${peso(inSum("savings",1))} · spent ${peso(-inSum("savings",-1))}</small></div>
+  </div>
+  <form class="card" id="fundExp" novalidate style="margin-top:12px;display:grid;gap:10px;max-width:620px">
+    <h2 style="color:var(--brand-deep);font-size:1.2rem">Add expense</h2>
+    <div class="btnrow" style="align-items:end">
+      <label class="f">Take from<select id="fx-fund" style="width:auto"><option value="bills">Fixed expenses</option><option value="savings">${SAVE_PCT}% savings</option></select></label>
+      <label class="f">Category<select id="fx-cat" style="width:auto">${EXPENSE_TYPES.map(c=>`<option>${c}</option>`).join("")}</select></label>
+      <label class="f">Date<input type="date" id="fx-date" value="${todayStr()}" max="${todayStr()}" style="width:auto"></label></div>
+    <div class="btnrow" style="align-items:end">
+      <label class="f">Amount (₱)<input id="fx-amt" type="number" inputmode="numeric" min="1" step="1" placeholder="e.g. 3780" style="width:130px"></label>
+      <label class="f" style="flex:1;min-width:180px">What was it for?<input id="fx-note" maxlength="120" placeholder="e.g. Rent for this week"></label>
+      <button class="btn" type="submit">Add</button></div>
+    ${fundMsg?`<p class="err" style="margin:0">${esc(fundMsg)}</p>`:""}
+  </form>
+  <div class="card" style="margin-top:12px">
+    <div class="toolbar" style="justify-content:space-between"><h2 style="color:var(--brand-deep);font-size:1.2rem">Record</h2>
+      <select id="fund-month" aria-label="Month" style="width:auto"><option value="all">All</option>${months.map(m=>`<option value="${m}"${m===fundMonth?" selected":""}>${mName(m)}</option>`).join("")}</select></div>
+    <div class="tablewrap"><table class="orders"><thead><tr><th>Date</th><th>Details</th><th class="n">Fixed expenses</th><th class="n">${SAVE_PCT}% savings</th><th></th></tr></thead>
+    <tbody>${shown.map(r=>`<tr><td>${esc(new Date(r.date+"T00:00").toLocaleDateString("en-PH",{month:"short",day:"numeric"}))}</td>
+      <td>${r.kind==="expense"?`<span class="pill work">Expense</span> `:""}${esc(r.label)}${r.old?` <small class="muted">(older entry)</small>`:""}</td>
+      <td class="n">${amt(r.bills)}</td><td class="n">${amt(r.savings)}</td>
+      <td>${r.kind==="expense"?`<button class="btn ghost small" data-ledger-del="${esc(r.id)}">Delete</button>`:""}</td></tr>`).join("")
+      ||`<tr><td colspan="5" class="muted">Nothing yet. Every closed shift adds its fixed expenses and savings here.</td></tr>`}</tbody>
+    ${shown.length?`<tfoot><tr style="font-weight:800;border-top:2px solid var(--line)"><td colspan="2">${fundMonth==="all"?"Balance":esc(mName(fundMonth))+" (net)"}</td>
+      <td class="n">${bal(sum("bills",shown))}</td><td class="n">${bal(sum("savings",shown))}</td><td></td></tr></tfoot>`:""}</table></div></div>`;
+}
+$("#view").addEventListener("change",e=>{ if(e.target.id==="fund-month"){ fundMonth=e.target.value; render(true); } });
+$("#view").addEventListener("submit",async e=>{
+  if(e.target.id!=="fundExp") return; e.preventDefault();
+  const amount=Math.floor(Number($("#fx-amt").value)), date=$("#fx-date").value, note=$("#fx-note").value.trim(), fund=$("#fx-fund").value;
+  fundMsg="";
+  if(!Number.isFinite(amount)||amount<1) fundMsg="Type an amount of ₱1 or more.";
+  else if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||date>todayStr()) fundMsg="Choose a date (not in the future).";
+  else if(!note) fundMsg="Say what the expense was for.";
+  if(fundMsg) return render(true);
+  const btn=e.target.querySelector("button[type=submit]"); btn.disabled=true;
+  try{ await addDoc(collection(db,"ledger"),{type:"expense",amount,date,note,category:$("#fx-cat").value,fund,createdAt:serverTimestamp(),createdBy:auth.currentUser.uid});
+    document.activeElement?.blur(); render(true); }
+  catch(x){ btn.disabled=false; fundMsg=friendlyError(x); render(true); }
+});
 // The cashier shift that was open at a time (for a sale added by hand), or none
 const shiftAt=d=>{ const t=d.getTime(); return allShifts.find(x=>!x.past && x.openedAt?.toMillis?.()<=t && t<=(x.closedAt?.toMillis?.()??Date.now())); };
 // ---------- Recording past shifts ----------
