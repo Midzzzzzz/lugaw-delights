@@ -399,10 +399,12 @@ function render(force){
       ${ln("Foodpanda / Grab",null,peso(bd.money.platform),"m-platform")}
       ${bd.money.unpaid?ln("Not paid yet",null,peso(bd.money.unpaid),"m-unpaid"):""}
       ${ln("Total",null,peso(bd.total-bd.payOut),null,"tot")}
-      ${(()=>{ if(!fixedList().length) return ""; // the fixed expenses' share of the days shown, taken off
-        const [a,b]=rangeDates(), days=Math.max(0,(Math.min(+b,Date.now())-+a)/86400000), share=Math.round(fixedDay()*days);
-        const left=bd.total-bd.payOut-share;
-        return ln(`Fixed expenses <small class="muted">(${days<1?Math.round(days*24)+" hours":(Math.round(days*10)/10)+" days"}' share)</small>`,null,"− "+peso(share),null,"minus")
+      ${(()=>{ if(!fixedList().length) return ""; // the same fixed expenses for every shift (as in Accounts → Shifts), for the shifts shown
+        const [a,b]=rangeDates(), per=Math.round(fixedDay()/shiftsPerDay());
+        const n=range==="shift"&&shiftNowOpen()?1:allShifts.filter(x=>{ const t=x.openedAt?.toMillis?.(); return t!=null&&t>=+a&&t<+b; }).length;
+        if(!n) return "";
+        const share=per*n, left=bd.total-bd.payOut-share;
+        return ln(`Fixed expenses <small class="muted">(${n===1?"1 shift":n+" shifts × "+peso(per)})</small>`,null,"− "+peso(share),null,"minus")
           +ln("Left after fixed expenses",null,(left<0?"− ":"")+peso(Math.abs(left)),null,"tot"); })()}</section>`;
   const pending=sellers.filter(s=>s.status==="pending").length+kitchen.filter(k=>k.status==="pending").length+riders.filter(r=>r.status==="pending").length;
   const inAcc=ACCOUNTS.some(([k])=>k===tab); if(inAcc) accTab=tab;
