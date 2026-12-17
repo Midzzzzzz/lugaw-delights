@@ -2384,13 +2384,13 @@ function renderFunds(){
   <div class="card" style="margin-top:12px">
     <div class="toolbar" style="justify-content:space-between"><h2 style="color:var(--brand-deep);font-size:1.2rem">Record</h2>
       <select id="fund-month" aria-label="Month" style="width:auto"><option value="all">All</option>${months.map(m=>`<option value="${m}"${m===fundMonth?" selected":""}>${mName(m)}</option>`).join("")}</select></div>
-    <div class="tablewrap"><table class="orders"><thead><tr><th>Date</th><th>Details</th><th class="n">Fixed expenses</th><th class="n">${SAVE_PCT}% savings</th><th></th></tr></thead>
-    <tbody>${shown.map(r=>`<tr><td>${esc(new Date(r.date+"T00:00").toLocaleDateString("en-PH",{month:"short",day:"numeric"}))}</td>
-      <td>${r.kind==="expense"?`<span class="pill work">Expense</span> `:""}${esc(r.label)}${r.old?` <small class="muted">(older entry)</small>`:""}</td>
+    <div class="tablewrap"><table class="orders"><thead><tr><th>Details</th><th class="n">Fixed expenses</th><th class="n">${SAVE_PCT}% savings</th><th></th></tr></thead>
+    <tbody>${shown.map(r=>`<tr>
+      <td>${r.kind==="expense"?`<span class="pill work">Expense</span> `:""}${esc(r.label)}${r.kind==="expense"?` <small class="muted">· ${esc(new Date(r.date+"T00:00").toLocaleDateString("en-PH",{month:"short",day:"numeric"}))}${r.old?" (older entry)":""}</small>`:""}</td>
       <td class="n">${amt(r.bills)}</td><td class="n">${amt(r.savings)}</td>
       <td>${r.kind==="expense"?`<button class="btn ghost small" data-ledger-del="${esc(r.id)}">Delete</button>`:""}</td></tr>`).join("")
-      ||`<tr><td colspan="5" class="muted">Nothing yet. Every closed shift adds its fixed expenses and savings here.</td></tr>`}</tbody>
-    ${shown.length?`<tfoot><tr style="font-weight:800;border-top:2px solid var(--line)"><td colspan="2">${fundMonth==="all"?"Balance":esc(mName(fundMonth))+" (net)"}</td>
+      ||`<tr><td colspan="4" class="muted">Nothing yet. Every closed shift adds its fixed expenses and savings here.</td></tr>`}</tbody>
+    ${shown.length?`<tfoot><tr style="font-weight:800;border-top:2px solid var(--line)"><td>${fundMonth==="all"?"Balance":esc(mName(fundMonth))+" (net)"}</td>
       <td class="n">${bal(sum("bills",shown))}</td><td class="n">${bal(sum("savings",shown))}</td><td></td></tr></tfoot>`:""}</table></div></div>`;
 }
 $("#view").addEventListener("change",e=>{ if(e.target.id==="fund-month"){ fundMonth=e.target.value; render(true); } });
