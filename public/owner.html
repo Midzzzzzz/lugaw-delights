@@ -2252,12 +2252,12 @@ function shiftsReportHTML(){
     <table><thead>
       <tr class="pagehead"><th colspan="7"><div class="head"><img src="${location.origin}/logo.jpg" alt=""><div><h1>${esc(SHOP.name)}</h1><div>${esc(SHOP.receiptAddress||SHOP.pickupAddress||"")} · ${esc(SHOP.phone||"")}</div></div></div>
         <h2>Money report</h2><div class="muted">${esc(period)} · ${plural(list.length,"shift")} · Printed ${esc(new Date().toLocaleString("en-PH",{dateStyle:"medium",timeStyle:"short"}))}</div>
-        <div class="how">Sales = Cash + GCash + Foodpanda / Grab. Fixed expenses = a day's fixed expenses ÷ ${shiftsPerDay()} shifts, the same for every shift. Savings = ${SAVE_PCT}% of (Sales − fixed expenses − pay out). Final sales = Sales − fixed expenses − pay out − savings: what's left for the stocks. Worked out when each shift is closed.</div></th></tr>
-      <tr><th>Opened</th><th>Closed</th><th class="n">Sales</th><th class="n">Fixed expenses</th><th class="n">Pay out</th><th class="n">${SAVE_PCT}% savings</th><th class="n">Final sales</th></tr></thead><tbody>
+        <div class="how">Sales = Cash + GCash + Foodpanda / Grab. Fixed expenses = a day's fixed expenses ÷ ${shiftsPerDay()} shifts, the same for every shift. Savings = ${SAVE_PCT}% of (Sales − pay out − fixed expenses). Final sales = Sales − pay out − fixed expenses − savings: what's left for the stocks. Worked out when each shift is closed.</div></th></tr>
+      <tr><th>Opened</th><th>Closed</th><th class="n">Sales</th><th class="n">Pay out</th><th class="n">Fixed expenses</th><th class="n">${SAVE_PCT}% savings</th><th class="n">Final sales</th></tr></thead><tbody>
       ${rows.map(({x,v})=>`<tr><td>${esc(t(x.openedAt))}</td><td>${x.closedAt?esc(t(x.closedAt)):"open now"}</td>
-        <td class="n">${v.sales==null?"—":peso(v.sales)}</td><td class="n">${v.fixed==null?"—":minus(v.fixed)}</td><td class="n">${minus(v.out)}</td><td class="n">${v.save==null?"—":minus(v.save)}</td>
+        <td class="n">${v.sales==null?"—":peso(v.sales)}</td><td class="n">${minus(v.out)}</td><td class="n">${v.fixed==null?"—":minus(v.fixed)}</td><td class="n">${v.save==null?"—":minus(v.save)}</td>
         <td class="n b">${v.final==null?"—":signed(v.final)}</td></tr>`).join("")||`<tr><td colspan="7" class="muted">No shifts.</td></tr>`}
-      <tr class="tot"><td colspan="2">Total</td><td class="n">${peso(sum("sales"))}</td><td class="n">${minus(sum("fixed"))}</td><td class="n">${minus(sum("out"))}</td><td class="n">${minus(sum("save"))}</td><td class="n">${signed(sum("final"))}</td></tr>
+      <tr class="tot"><td colspan="2">Overall total</td><td class="n">${peso(sum("sales"))}</td><td class="n">${minus(sum("out"))}</td><td class="n">${minus(sum("fixed"))}</td><td class="n">${minus(sum("save"))}</td><td class="n">${signed(sum("final"))}</td></tr>
     </tbody></table>
     <div class="noprint"><button onclick="print()">Print / Save as PDF</button> <button onclick="close()">Close</button></div>
     <script>addEventListener("load",()=>setTimeout(print,400))<\/script></body></html>`;
@@ -2304,17 +2304,23 @@ function renderShifts(){
   $("#view").innerHTML=`<div class="card" style="margin-top:12px">
     <div class="toolbar" style="justify-content:space-between"><h2 style="color:var(--brand-deep)">Money</h2>
       ${allShifts.length?`<button class="btn small" type="button" data-shprint>Print / PDF</button>`:""}</div>
-    <p class="muted" style="font-size:.85rem;margin:4px 0 8px">Sales (cash + GCash + Foodpanda) − fixed expenses − pay out − ${SAVE_PCT}% savings (of the sales after fixed expenses and pay out) = Final sales, for the stocks. Worked out when each shift is closed. Tap a shift for its details.</p>
+    <p class="muted" style="font-size:.85rem;margin:4px 0 8px">Sales (cash + GCash + Foodpanda) − pay out − fixed expenses − ${SAVE_PCT}% savings (of the sales after pay out and fixed expenses) = Final sales, for the stocks. Worked out when each shift is closed. Tap a shift for its details.</p>
     ${fixedList().length?"":`<div class="flag">No fixed expenses set yet. <button class="btn small" type="button" data-goto="settings">Set fixed expenses</button></div>`}
     ${shiftsErr?`<div class="flag">${esc(shiftsErr)}</div>`:""}
-    <div class="tablewrap"><table class="orders shiftlist"><thead><tr><th>Opened</th><th>Closed</th><th class="n">Sales</th><th class="n">Fixed expenses</th><th class="n">Pay out</th><th class="n">${SAVE_PCT}% savings</th><th class="n">Final sales</th></tr></thead>
+    <div class="tablewrap"><table class="orders shiftlist"><thead><tr><th>Opened</th><th>Closed</th><th class="n">Sales</th><th class="n">Pay out</th><th class="n">Fixed expenses</th><th class="n">${SAVE_PCT}% savings</th><th class="n">Final sales</th></tr></thead>
     <tbody>${rows.map(({x,v})=>`<tr class="row" data-shopen="${esc(x.id)}"><td>${t(x.openedAt)}</td><td>${x.closedAt?t(x.closedAt):`<span class="pill go">Open now</span>`}</td>
-      <td class="n">${v.sales==null?"—":peso(v.sales)}</td><td class="n">${v.fixed==null?"—":minus(v.fixed)}</td><td class="n">${minus(v.out)}</td><td class="n">${v.save==null?"—":minus(v.save)}</td>
+      <td class="n">${v.sales==null?"—":peso(v.sales)}</td><td class="n">${minus(v.out)}</td><td class="n">${v.fixed==null?"—":minus(v.fixed)}</td><td class="n">${v.save==null?"—":minus(v.save)}</td>
       <td class="n"><b>${v.final==null?"—":signed(v.final)}</b></td></tr>
       ${shiftOpen===x.id?`<tr class="detail"><td colspan="7">${detail(x)}</td></tr>`:""}`).join("")||`<tr><td colspan="7" class="muted">No shifts yet. Sellers open one on the seller dashboard.</td></tr>`}</tbody>
     ${rows.length?`<tfoot><tr style="font-weight:800;border-top:2px solid var(--line)"><td colspan="2">Total (${plural(closed,"closed shift")})</td>
-      <td class="n">${peso(sum("sales"))}</td><td class="n">${minus(sum("fixed"))}</td><td class="n">${minus(sum("out"))}</td><td class="n">${minus(sum("save"))}</td>
-      <td class="n" style="color:var(--brand-deep)">${signed(sum("final"))}</td></tr></tfoot>`:""}</table></div></div>`;
+      <td class="n">${peso(sum("sales"))}</td><td class="n">${minus(sum("out"))}</td><td class="n">${minus(sum("fixed"))}</td><td class="n">${minus(sum("save"))}</td>
+      <td class="n" style="color:var(--brand-deep)">${signed(sum("final"))}</td></tr></tfoot>`:""}</table></div>
+    ${closed?`<div class="totals" style="max-width:420px;margin-top:14px"><b style="display:block;margin-bottom:4px">Overall total <small class="muted">(${plural(closed,"closed shift")})</small></b>
+      <div><span>Sales</span><span>${peso(sum("sales"))}</span></div>
+      <div><span>Pay out</span><span>${minus(sum("out"))}</span></div>
+      <div><span>Fixed expenses</span><span>${minus(sum("fixed"))}</span></div>
+      <div><span>${SAVE_PCT}% savings</span><span>${minus(sum("save"))}</span></div>
+      <div class="grand"><span>Final sales <small class="muted">(for the stocks)</small></span><span>${signed(sum("final"))}</span></div></div>`:""}</div>`;
 }
 // The cashier shift that was open at a time (for a sale added by hand), or none
 const shiftAt=d=>{ const t=d.getTime(); return allShifts.find(x=>!x.past && x.openedAt?.toMillis?.()<=t && t<=(x.closedAt?.toMillis?.()??Date.now())); };
