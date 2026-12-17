@@ -31,5 +31,12 @@ await t("owner reads them", () => assertSucceeds(getDocs(collection(o, "stockBuy
 await t("never edited", () => assertFails(updateDoc(doc(o, "stockBuys/b1"), { amount: 1 })));
 await t("seller can't delete", () => assertFails(deleteDoc(doc(s, "stockBuys/b1"))));
 await t("owner deletes a wrong one", () => assertSucceeds(deleteDoc(doc(o, "stockBuys/b1"))));
+// Fixed expenses (Shop settings): only the owner; split evenly between 1 to 6 shifts a day
+const fx = (over = {}) => ({ ingPct: 40, fixed: [{ name: "Rent", amount: 3780, per: "week" }], shiftsPerDay: 2, updatedAt: serverTimestamp(), ...over });
+await t("owner saves fixed expenses and shifts a day", () => assertSucceeds(setDoc(doc(o, "bizCosts/main"), fx())));
+await t("shifts a day 0 refused", () => assertFails(setDoc(doc(o, "bizCosts/main"), fx({ shiftsPerDay: 0 }))));
+await t("shifts a day 7 refused", () => assertFails(setDoc(doc(o, "bizCosts/main"), fx({ shiftsPerDay: 7 }))));
+await t("shifts a day 1.5 refused", () => assertFails(setDoc(doc(o, "bizCosts/main"), fx({ shiftsPerDay: 1.5 }))));
+await t("seller can't set fixed expenses", () => assertFails(setDoc(doc(s, "bizCosts/main"), fx())));
 console.log(`\n${pass} passed, ${fail} failed`);
 await env.cleanup(); process.exit(fail ? 1 : 0);
