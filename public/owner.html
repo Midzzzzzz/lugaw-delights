@@ -185,13 +185,13 @@ $("#create").onclick=async()=>{ lerr();
 
 function start(){
   subs.push(onSnapshot(doc(db,"savingsSplit","offset"), s=>{ splitOffset=s.exists()?s.data():null; if(tab==="savings") render(); }, ()=>{}));
-  subs.push(onSnapshot(doc(db,"bizCosts","main"), s=>{ bizCosts=s.exists()?s.data():null; if(tab==="profit") render(); }, ()=>{}));
+  subs.push(onSnapshot(doc(db,"bizCosts","main"), s=>{ bizCosts=s.exists()?s.data():null; costsLoaded=true; scheduleAutoSave(); if(tab==="profit") render(); }, ()=>{ costsLoaded=true; }));
   subs.push(onSnapshot(query(collection(db,"staffPays"),where("applied","==",false)), s=>{ staffPays=s.docs.map(d=>({id:d.id,...d.data()})); if(tab==="attendance") render(); }, ()=>{}));
   // Staff attendance: the staff list and the duties of the last year (pay is per duty)
   subs.push(onSnapshot(collection(db,"crew"), s=>{ crew=s.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>a.name.localeCompare(b.name)); attErr=""; render(); },
     e=>{ attErr="Couldn't load staff: "+friendlyError(e); if(tab==="attendance") render(); }));
   subs.push(onSnapshot(query(collection(db,"attendance"),where("inAt",">=",Timestamp.fromMillis(Date.now()-366*86400000))), s=>{
-    duties=s.docs.map(d=>({id:d.id,...d.data()})); render(); }, e=>{ attErr="Couldn't load attendance: "+friendlyError(e); if(tab==="attendance") render(); }));
+    duties=s.docs.map(d=>({id:d.id,...d.data()})); dutiesLoaded=true; scheduleAutoSave(); render(); }, e=>{ attErr="Couldn't load attendance: "+friendlyError(e); if(tab==="attendance") render(); }));
   // Savings book: money set aside from sales, and expenses paid from it (owner only)
   subs.push(onSnapshot(query(collection(db,"ledger"),orderBy("date","desc")), s=>{
     // newest first: by date, then by when it was recorded
@@ -638,6 +638,23 @@ let savMonth=todayStr().slice(0,7), salesHint={};
 // when it's open, otherwise the next time it opens. settings/autosave.done remembers the shifts
 // already handled, so an entry the owner deletes doesn't come back.
 const AUTO_SAVE_PCT=50;
+// From Dec 17, 2026 (owner's choice) a shift puts in the savings its "bills envelope" instead of 50%:
+// its share of a day's rent, utilities and gas (by its hours) plus the pay of the staff on duty in it,
+// never more than its final sales. Shifts closed before stay at 50%. Without the costs set: 50%.
+const BILLS_FROM=Date.parse("2026-12-17T10:40:00+08:00");
+let dutiesLoaded=false, costsLoaded=false;
+function autoAmount(x,m,t){
+  const who=x.closedByName?` (${x.closedByName})`:"", when=`${t(x.openedAt)} – ${t(x.closedAt)}`;
+  if(x.closedAt.toMillis()<BILLS_FROM || !bizCosts){
+    const amount=Math.floor(m.total*AUTO_SAVE_PCT/100);
+    return {amount, note:`Auto ${AUTO_SAVE_PCT}% of shift ${when}${who}: ${peso(m.total)}`};
+  }
+  const c=bizCosts, a=x.openedAt.toMillis(), b=x.closedAt.toMillis(), hrs=Math.min(48,Math.max(0,(b-a)/3600000));
+  const day=(c.rentWeekly||0)/7+(c.utilitiesMonthly||0)*12/365+(c.gasDays?(c.gasAmount||0)/c.gasDays:0);
+  const fixed=Math.round(day*hrs/24), pay=duties.filter(d=>{ const s=dms(d.inAt); return s!=null&&s>=a&&s<b; }).reduce((s,d)=>s+(d.rate||0),0);
+  const want=fixed+pay, amount=Math.max(0,Math.min(want,Math.floor(m.total)));
+  return {amount, note:`Bills of shift ${when}${who}: ${peso(fixed)} rent, utilities, gas + ${peso(pay)} pay${amount<want?` · short ${peso(want-amount)}`:""}`};
+}
 let ledgerLoaded=false, shiftsLoaded=false, autoSaving=false;
 // The orders of a shift: the ones saved with it when they were punched (shiftId), whatever their time.
 // Older orders, saved before shifts were recorded on orders, go by their time; a pre-order counts in
@@ -690,7 +707,7 @@ function savingsWhere(withOffset=true){
   return t;
 }
 async function autoSave(){
-  if(autoSaving || !ledgerLoaded || !shiftsLoaded || !auth.currentUser) return;
+  if(autoSaving || !ledgerLoaded || !shiftsLoaded || !dutiesLoaded || !costsLoaded || !auth.currentUser) return;
   autoSaving=true;
   try{
     const ref=doc(db,"settings","autosave"), st=await getDoc(ref);
@@ -705,10 +722,10 @@ async function autoSave(){
       const closed=x.closedAt?.toMillis?.();
       if(!closed || !x.openedAt || done.includes(x.id)) continue;
       const payOut=(x.moves||[]).filter(m=>m.type==="out").reduce((s,m)=>s+(m.amount||0),0);
-      const m=await moneyBetween(x,payOut), amount=Math.floor(m.total*AUTO_SAVE_PCT/100);
+      const m=await moneyBetween(x,payOut), {amount,note}=autoAmount(x,m,t);
       if(amount>0){
         try{ await setDoc(doc(db,"ledger","auto-shift-"+x.id),{type:"saving",amount,from:savedFrom(amount,m),date:ymd(businessDate(x.closedAt.toDate())),
-          note:`Auto ${AUTO_SAVE_PCT}% of shift ${t(x.openedAt)} – ${t(x.closedAt)}${x.closedByName?` (${x.closedByName})`:""}: ${peso(m.total)}`.slice(0,120),
+          note:note.slice(0,120),
           createdAt:serverTimestamp(),createdBy:auth.currentUser.uid}); }
         catch(_){} // another owner screen saved it first
       }
@@ -741,14 +758,14 @@ async function autoSave(){
       const e=ledger.find(l=>l.id==="auto-shift-"+x.id), closed=x.closedAt.toMillis();
       const payOut=(x.moves||[]).filter(m=>m.type==="out").reduce((s,m)=>s+(m.amount||0),0);
       const m=closed>=since&&bulk?moneyFrom(x,payOut,bulk):await moneyBetween(x,payOut);
-      let amount=Math.floor(m.total*AUTO_SAVE_PCT/100);
+      let {amount,note}=autoAmount(x,m,t);
       if(closed<since) amount=e.amount; // older than 45 days: the amount stays, only where it is is added
       const from=savedFrom(amount,m);
-      if(amount<=0 || (amount===e.amount && e.from && e.from.platform===from.platform && e.from.gcash===from.gcash)) continue;
+      if(amount<=0 || (amount===e.amount && e.from && e.from.platform===from.platform && e.from.gcash===from.gcash && (closed<since||e.note===note.slice(0,120)))) continue;
       try{
         await deleteDoc(doc(db,"ledger",e.id));
         await setDoc(doc(db,"ledger",e.id),{type:"saving",amount,from,date:e.date,
-          note:`Auto ${AUTO_SAVE_PCT}% of shift ${t(x.openedAt)} – ${t(x.closedAt)}${x.closedByName?` (${x.closedByName})`:""}: ${peso(m.total)}`.slice(0,120),
+          note:(closed<since?e.note:note).slice(0,120),
           createdAt:serverTimestamp(),createdBy:auth.currentUser.uid});
       }catch(_){}
     }
@@ -977,10 +994,10 @@ function renderProfit(){
     ${ln(profit>=0?"Profit":"Loss",(profit<0?"− ":"")+peso(Math.abs(profit)),"tot")}
   </section>
   ${breakEvenHTML(P,sales,stocks)}
-  <section class="sum card" style="margin-top:12px"><h2>The half for stocks</h2>
-    ${ln("Kept for stocks <small class=\"muted\">(sales not put in the savings)</small>",peso(kept))}
+  <section class="sum card" style="margin-top:12px"><h2>After the bills</h2>
+    ${ln("Left after the bills <small class=\"muted\">(sales not put in the savings)</small>",peso(kept))}
     ${ln("Spent on stocks",neg(stocks),"minus")}
-    ${ln(kept-stocks>=0?"Left from it":"Spent more than kept",(kept-stocks<0?"− ":"")+peso(Math.abs(kept-stocks)),"tot")}
+    ${ln(kept-stocks>=0?"Left (for you)":"Spent more than was left",(kept-stocks<0?"− ":"")+peso(Math.abs(kept-stocks)),"tot")}
     <p class="muted" style="margin:6px 0 0;font-size:.85rem">Savings this month: saved ${peso(saved)} · spent ${peso(expTotal)}.</p>
   </section>
   <section class="card" style="margin-top:12px"><h2 style="color:var(--brand-deep);font-size:1.1rem;margin:0">Stocks bought</h2>
@@ -2179,9 +2196,9 @@ function shiftsReportHTML(){
     <table><thead>
       <tr class="pagehead"><th colspan="13"><div class="head"><img src="${location.origin}/logo.jpg" alt=""><div><h1>${esc(SHOP.name)}</h1><div>${esc(SHOP.receiptAddress||SHOP.pickupAddress||"")} · ${esc(SHOP.phone||"")}</div></div></div>
         <h2>Shifts report: sales and savings</h2><div class="muted">${esc(period)} · ${plural(list.length,"shift")} · Printed ${esc(new Date().toLocaleString("en-PH",{dateStyle:"medium",timeStyle:"short"}))}</div></th></tr>
-      <tr><th>Shift</th><th>Cashier</th><th class="n">Orders</th><th class="n">Cash</th><th class="n">GCash</th><th class="n">Foodpanda / Grab</th><th class="n">Sales</th><th class="n">Pay out</th><th class="n">Total sales</th><th class="n">Over / short</th><th class="n">Final sales</th><th class="n">Saved (50%)</th><th></th></tr></thead><tbody>
+      <tr><th>Shift</th><th>Cashier</th><th class="n">Orders</th><th class="n">Cash</th><th class="n">GCash</th><th class="n">Foodpanda / Grab</th><th class="n">Sales</th><th class="n">Pay out</th><th class="n">Total sales</th><th class="n">Over / short</th><th class="n">Final sales</th><th class="n">Saved</th><th></th></tr></thead><tbody>
       <tr><td colspan="13" style="border:0;padding:0"><div class="sum"><div>Sales<b>${peso(T.sales)}</b></div><div>Pay out<b>− ${peso(T.out)}</b></div><div>Over / short<b>${sd(T.diff)}</b></div><div>Final sales<b>${peso(T.final)}</b></div><div>Saved<b>${peso(T.saved)}</b></div></div>
-        <div class="how"><b>How it's worked out:</b> Sales = Cash + GCash + Foodpanda / Grab (+ not paid yet). Total sales = Sales − Pay out. Final sales = Total sales − cash short (or + cash over, from the counted drawer). Saved = ${AUTO_SAVE_PCT}% of Final sales, put in the savings when the shift closes.</div></td></tr>
+        <div class="how"><b>How it's worked out:</b> Sales = Cash + GCash + Foodpanda / Grab (+ not paid yet). Total sales = Sales − Pay out. Final sales = Total sales − cash short (or + cash over, from the counted drawer). Saved: from Dec 17, 2026 the bills of the shift (its share of a day's rent, utilities and gas, plus the pay of the staff on duty), at most its Final sales; before that ${AUTO_SAVE_PCT}% of Final sales.</div></td></tr>
       ${rows.map(r=>`<tr><td>${esc(t(r.x.openedAt))} – ${r.x.closedAt?esc(t(r.x.closedAt)):"open now"}</td><td>${esc(r.x.openedByName||"")}</td>
         <td class="n">${r.orders??"—"}</td><td class="n">${r.cash==null?"—":peso(r.cash)}</td><td class="n">${r.gcash==null?"—":peso(r.gcash)}</td><td class="n">${r.plat==null?"—":peso(r.plat)}</td>
         <td class="n">${r.v.sales==null?"—":peso(r.v.sales)}</td><td class="n">${r.v.out?"− "+peso(r.v.out):peso(0)}</td><td class="n">${r.v.total==null?"—":peso(r.v.total)}</td>
@@ -2190,7 +2207,7 @@ function shiftsReportHTML(){
       <tr class="tot"><td colspan="2">Total</td><td class="n">${T.orders}</td><td class="n">${peso(T.cash)}</td><td class="n">${peso(T.gcash)}</td><td class="n">${peso(T.plat)}</td><td class="n">${peso(T.sales)}</td>
         <td class="n">− ${peso(T.out)}</td><td class="n">${peso(T.total)}</td><td class="n">${sd(T.diff)}</td><td class="n">${peso(T.final)}</td><td class="n">${peso(T.saved)}</td><td></td></tr>
     </tbody></table>
-    <p class="muted" style="font-size:9.5px">Saved: the amount in the savings for that shift (it can differ a little from ${AUTO_SAVE_PCT}% of Final sales when orders changed after it was saved, until it's checked again). — : no entry (open shift, or deleted from the savings).</p>
+    <p class="muted" style="font-size:9.5px">Saved: the amount in the savings for that shift (it can differ a little when orders changed after it was saved, until it's checked again). — : no entry (open shift, or deleted from the savings).</p>
     <div class="noprint"><button onclick="print()">Print / Save as PDF</button> <button onclick="close()">Close</button></div>
     <script>addEventListener("load",()=>setTimeout(print,400))<\/script></body></html>`;
 }
