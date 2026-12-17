@@ -2008,6 +2008,55 @@ function nums(x){
   const sm=x.summary, d=!x.past&&sm&&sm.counted!=null?Math.round(sm.counted-sm.expected):0, total=sales==null?null:sales-out;
   return { sales, out, total, final:total==null?null:total+d };
 }
+// ---------- Shifts report (print or save as PDF) ----------
+// Every shift in the list, oldest first: how its sales were paid, pay out, over / short, final sales and
+// the 50% saved (the savings entry when there is one), with the totals and how each number is worked out.
+function shiftsReportHTML(){
+  const list=allShifts.map(x=>({...x,saved:x.summary,summary:liveSummary(x),overview:shiftOverview(x)})).reverse();
+  const t=v=>v?.toDate?.()?.toLocaleString("en-PH",{month:"short",day:"numeric",hour:"numeric",minute:"2-digit"})||"";
+  const rows=list.map(x=>{ const v=nums(x), sm=x.summary, d=v.final!=null&&v.total!=null?v.final-v.total:0, o=x.overview;
+    const e=ledger.find(l=>l.id==="auto-shift-"+x.id);
+    return {x,v,d,cash:o?o.money.cash:null,gcash:o?o.money.gcash:null,plat:o?o.money.platform:null,orders:o?o.count:sm?.orders??null,saved:e?e.amount:null}; });
+  const sum=f=>rows.reduce((a,r)=>a+(f(r)||0),0);
+  const T={sales:sum(r=>r.v.sales),out:sum(r=>r.v.out),total:sum(r=>r.v.total),diff:sum(r=>r.d),final:sum(r=>r.v.final),saved:sum(r=>r.saved),cash:sum(r=>r.cash),gcash:sum(r=>r.gcash),plat:sum(r=>r.plat),orders:sum(r=>r.orders)};
+  const first=list[0]?.openedAt, last=list[list.length-1];
+  const period=first?`${t(first)} – ${last.closedAt?t(last.closedAt):"now"}`:"";
+  const sd=n=>n>0?`+ ${peso(n)}`:n<0?`− ${peso(-n)}`:peso(0);
+  return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Shifts report</title><style>
+    @page{size:landscape;margin:10mm}body{font-family:Arial,Helvetica,sans-serif;font-size:10.5px;color:#000;background:#fff;margin:12px auto;max-width:1100px}
+    .head{display:flex;align-items:center;gap:12px;border-bottom:2px solid #000;padding-bottom:6px}.head img{width:46px;height:46px;object-fit:contain}
+    h1{font-size:16px;margin:0}h2{font-size:14px;margin:10px 0 2px}.muted{color:#555}
+    table{width:100%;border-collapse:collapse;margin-top:6px}th,td{border-bottom:1px solid #ccc;padding:4px 4px;text-align:left;vertical-align:top}
+    th{background:#f2f2f2;font-size:9.5px}thead{display:table-header-group}tr{break-inside:avoid}
+    .pagehead th{background:none;font-size:11px;font-weight:normal;padding:0 0 6px;border-bottom:0}
+    .n{text-align:right;white-space:nowrap}.tot td{font-weight:bold;border-top:2px solid #000}.b{font-weight:bold}
+    .sum{display:grid;grid-template-columns:repeat(5,1fr);gap:6px;margin:8px 0 4px}.sum div{border:1px solid #ccc;border-radius:6px;padding:5px 7px}.sum b{display:block;font-size:13px}
+    .how{font-size:10px;margin:2px 0 6px}.noprint{text-align:center;margin-top:12px}.noprint button{font:inherit;padding:8px 14px}@media print{.noprint{display:none}}</style></head><body>
+    <table><thead>
+      <tr class="pagehead"><th colspan="13"><div class="head"><img src="${location.origin}/logo.jpg" alt=""><div><h1>${esc(SHOP.name)}</h1><div>${esc(SHOP.receiptAddress||SHOP.pickupAddress||"")} · ${esc(SHOP.phone||"")}</div></div></div>
+        <h2>Shifts report: sales and savings</h2><div class="muted">${esc(period)} · ${plural(list.length,"shift")} · Printed ${esc(new Date().toLocaleString("en-PH",{dateStyle:"medium",timeStyle:"short"}))}</div></th></tr>
+      <tr><th>Shift</th><th>Cashier</th><th class="n">Orders</th><th class="n">Cash</th><th class="n">GCash</th><th class="n">Foodpanda / Grab</th><th class="n">Sales</th><th class="n">Pay out</th><th class="n">Total sales</th><th class="n">Over / short</th><th class="n">Final sales</th><th class="n">Saved (50%)</th><th></th></tr></thead><tbody>
+      <tr><td colspan="13" style="border:0;padding:0"><div class="sum"><div>Sales<b>${peso(T.sales)}</b></div><div>Pay out<b>− ${peso(T.out)}</b></div><div>Over / short<b>${sd(T.diff)}</b></div><div>Final sales<b>${peso(T.final)}</b></div><div>Saved<b>${peso(T.saved)}</b></div></div>
+        <div class="how"><b>How it's worked out:</b> Sales = Cash + GCash + Foodpanda / Grab (+ not paid yet). Total sales = Sales − Pay out. Final sales = Total sales − cash short (or + cash over, from the counted drawer). Saved = ${AUTO_SAVE_PCT}% of Final sales, put in the savings when the shift closes.</div></td></tr>
+      ${rows.map(r=>`<tr><td>${esc(t(r.x.openedAt))} – ${r.x.closedAt?esc(t(r.x.closedAt)):"open now"}</td><td>${esc(r.x.openedByName||"")}</td>
+        <td class="n">${r.orders??"—"}</td><td class="n">${r.cash==null?"—":peso(r.cash)}</td><td class="n">${r.gcash==null?"—":peso(r.gcash)}</td><td class="n">${r.plat==null?"—":peso(r.plat)}</td>
+        <td class="n">${r.v.sales==null?"—":peso(r.v.sales)}</td><td class="n">${r.v.out?"− "+peso(r.v.out):peso(0)}</td><td class="n">${r.v.total==null?"—":peso(r.v.total)}</td>
+        <td class="n">${r.x.past?"—":sd(r.d)}</td><td class="n b">${r.v.final==null?"—":peso(r.v.final)}</td><td class="n">${r.saved!=null?peso(r.saved):r.x.closedAt?"—":"(open)"}</td><td></td></tr>`).join("")
+        ||`<tr><td colspan="13" class="muted">No shifts.</td></tr>`}
+      <tr class="tot"><td colspan="2">Total</td><td class="n">${T.orders}</td><td class="n">${peso(T.cash)}</td><td class="n">${peso(T.gcash)}</td><td class="n">${peso(T.plat)}</td><td class="n">${peso(T.sales)}</td>
+        <td class="n">− ${peso(T.out)}</td><td class="n">${peso(T.total)}</td><td class="n">${sd(T.diff)}</td><td class="n">${peso(T.final)}</td><td class="n">${peso(T.saved)}</td><td></td></tr>
+    </tbody></table>
+    <p class="muted" style="font-size:9.5px">Saved: the amount in the savings for that shift (it can differ a little from ${AUTO_SAVE_PCT}% of Final sales when orders changed after it was saved, until it's checked again). — : no entry (open shift, or deleted from the savings).</p>
+    <div class="noprint"><button onclick="print()">Print / Save as PDF</button> <button onclick="close()">Close</button></div>
+    <script>addEventListener("load",()=>setTimeout(print,400))<\/script></body></html>`;
+}
+$("#view").addEventListener("click",e=>{ if(!e.target.closest("[data-shprint]") || tab!=="shifts") return;
+  const html=shiftsReportHTML(), name="Shifts report "+todayStr();
+  const p=window.Capacitor?.Plugins?.Printer?.printHtml?.({name,html:html.split("<script>")[0]+"</body></html>"});
+  if(p){ p.catch(()=>{}); return; }
+  const w=window.open("","_blank"); if(!w){ alert("Allow pop-ups to print the report."); return; }
+  w.document.open(); w.document.write(html); w.document.close();
+});
 function renderShifts(){
   watchShiftOrders();
   const shown=allShifts.map(x=>({...x,saved:x.summary,summary:liveSummary(x),overview:shiftOverview(x)}));
@@ -2040,7 +2089,8 @@ function renderShifts(){
       ${(x.moves||[]).length?`<b style="display:block;margin-top:10px">Pay in / pay out</b><ul class="lines">${x.moves.map(m=>`<li><span class="q">${m.type==="in"?"In":"Out"}</span><span>${esc(m.note)} · ${esc(m.byName)} · ${new Date(m.at).toLocaleTimeString("en-PH",{hour:"numeric",minute:"2-digit"})}</span><span class="amt">${peso(m.amount)}</span></li>`).join("")}</ul>`:""}
       <div class="btnrow" style="margin-top:8px"><button class="btn small" data-shorders="${esc(x.id)}">See this shift's orders</button><button class="btn ghost small" data-shdel="${esc(x.id)}">Delete shift</button></div>`; };
   $("#view").innerHTML=`<div class="card" style="margin-top:12px">
-    <h2 style="color:var(--brand-deep)">Shifts</h2>
+    <div class="toolbar" style="justify-content:space-between"><h2 style="color:var(--brand-deep)">Shifts</h2>
+      ${allShifts.length?`<button class="btn small" type="button" data-shprint>Print / PDF</button>`:""}</div>
     <p class="muted" style="font-size:.85rem;margin:4px 0 8px">Tap a shift for its details.</p>
     ${pastPanel()}
     ${shiftsErr?`<div class="flag">${esc(shiftsErr)}</div>`:""}
