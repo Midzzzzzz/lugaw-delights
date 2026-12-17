@@ -2363,7 +2363,8 @@ function renderFunds(){
   const amt=n=>n==null||n===0?`<span class="muted">—</span>`:n>0?`<span style="color:var(--ok)">+ ${peso(n)}</span>`:`<span style="color:var(--brand-deep)">− ${peso(-n)}</span>`;
   const bal=n=>n<0?"− "+peso(-n):peso(n);
   $("#view").innerHTML=`${ledgerErr?`<div class="flag" style="margin-top:12px">${esc(ledgerErr)}</div>`:""}
-  <div class="stats" style="margin-top:12px">
+  <div class="stat" style="margin-top:12px;border:2px solid var(--brand)"><b style="font-size:1.8rem">${bal(sum("bills")+sum("savings"))}</b><span>Money left <small class="muted">(fixed expenses + ${SAVE_PCT}% savings, after the expenses)</small></span></div>
+  <div class="stats" style="margin-top:8px">
     <div class="stat"><b>${bal(sum("bills"))}</b><span>Fixed expenses</span><small class="muted">set aside ${peso(inSum("bills",1))} · spent ${peso(-inSum("bills",-1))}</small></div>
     <div class="stat"><b>${bal(sum("savings"))}</b><span>${SAVE_PCT}% savings</span><small class="muted">set aside ${peso(inSum("savings",1))} · spent ${peso(-inSum("savings",-1))}</small></div>
   </div>
