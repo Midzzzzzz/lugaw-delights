@@ -147,7 +147,7 @@ const attOpen=new Set(); // Attendance: folded sections the owner opened
 let crew=[], duties=[], attErr="", attMsg="", attPeriod=null, attStaff=""; // staff attendance (see "Staff attendance & pay")
 let ledger=[], ledgerErr="", agreements={}, store={}, deliveryFees=null, feesSaved=false, feesErr="", reports=[], reportsErr="", subs=[], ordersSub=null, orders=[], sellers=[], kitchen=[], riders=[], contacts={}, open=null, teamErr="";
 let range="shift", pickedShift=null, tab="shifts", filter="all", search="";
-const ACCOUNTS=[["shifts","Shifts"],["savings","Savings"]]; // the Accounts tab and its sub-tabs
+const ACCOUNTS=[["shifts","Shifts"],["savings","Fund"]]; // the Accounts tab and its sub-tabs
 let accTab="shifts";
 setupAlerts();
 const show=v=>["loginForm","notAdmin","dash"].forEach(id=>$("#"+id).hidden=id!==v);
@@ -1243,7 +1243,7 @@ function renderAttendance(){
 document.addEventListener("toggle",e=>{ const d=e.target; if(!d?.dataset?.attSec) return; if(d.open) attOpen.add(d.dataset.attSec); else attOpen.delete(d.dataset.attSec); },true);
 // QR cards to print: the shop's name, the staff member's name, the QR and the code under it
 // Paying a staff member: their duties are marked paid and the amount is taken from the fixed expenses
-// fund (Accounts → Savings)
+// fund (Accounts → Fund)
 // as a Salaries expense, in one save. list: duties of one staff member (some may already be paid).
 async function paySalary(list,parts=[]){ // parts: part payments given before (only the rest is taken now)
   const full=list.reduce((t,x)=>t+(x.rate||0),0), before=parts.reduce((t,x)=>t+x.amount,0), sum=Math.max(0,full-before), name=list[0].name;
@@ -1364,7 +1364,7 @@ $("#view").addEventListener("click",async e=>{
       const parts=staffPays.filter(x=>x.crewId===d.attPay), before=parts.reduce((t,x)=>t+x.amount,0), full=list.reduce((t,x)=>t+(x.rate||0),0), sum=Math.max(0,full-before);
       if(list.length && confirm(`Mark ${list.length} dut${list.length===1?"y":"ies"} of ${list[0].name} as paid (${peso(full)}${before?`, ${peso(before)} already paid: ${peso(sum)} left`:""})?
 
-${peso(sum)} is taken from Accounts → Savings → Fixed expenses.`)){ await paySalary(list,parts); attMsg=""; } }
+${peso(sum)} is taken from Accounts → Fund → Fixed expenses.`)){ await paySalary(list,parts); attMsg=""; } }
     else if(d.attPart){ // part of the pay now; the rest later
       const c=d.attPart, owed=duties.filter(x=>x.crewId===c && !x.paidAt).reduce((t,x)=>t+(x.rate||0),0)-staffPays.filter(x=>x.crewId===c).reduce((t,x)=>t+x.amount,0);
       const name=crew.find(x=>x.id===c)?.name||duties.find(x=>x.crewId===c)?.name||"";
@@ -1377,7 +1377,7 @@ ${peso(sum)} is taken from Accounts → Savings → Fixed expenses.`)){ await pa
       bt.set(doc(collection(db,"staffPays")),{crewId:c,name,amount,at:serverTimestamp(),ledgerId:lref.id,applied:false});
       await bt.commit(); attMsg=""; }
     else if(d.attUndo){ const x=staffPays.find(y=>y.id===d.attUndo); if(!x) return;
-      if(confirm(`Undo the ${peso(x.amount)} part payment to ${x.name}? It's put back in the fixed expenses (Accounts → Savings).`)){
+      if(confirm(`Undo the ${peso(x.amount)} part payment to ${x.name}? It's put back in the fixed expenses (Accounts → Fund).`)){
         const bt=writeBatch(db); bt.delete(doc(db,"staffPays",x.id)); bt.delete(doc(db,"ledger",x.ledgerId)); await bt.commit(); attMsg=""; } }
     else if(d.attOldpay!=null){ // duties marked paid before pay was taken from savings
       const old=duties.filter(x=>x.paidAt && !x.paidLedger), sum=old.reduce((t,x)=>t+(x.rate||0),0);
@@ -2341,7 +2341,7 @@ function renderShifts(){
       <div><span>${SAVE_PCT}% savings</span><span>${minus(sum("save"))}</span></div>
       <div class="grand"><span>Final sales <small class="muted">(for the stocks)</small></span><span>${signed(sum("final"))}</span></div></div>`:""}</div>`;
 }
-// ---------- Accounts → Savings ----------
+// ---------- Accounts → Fund ----------
 // Two funds filled by every closed shift (see shiftMoney): its fixed expenses and its 25% savings.
 // Expenses are taken from the fund picked (older expenses, from before the funds, count as fixed expenses).
 let fundMonth="all", fundMsg="";
