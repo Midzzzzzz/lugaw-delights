@@ -2425,25 +2425,32 @@ $("#view").addEventListener("submit",async e=>{
   catch(x){ btn.disabled=false; fundMsg=friendlyError(x); render(true); }
 });
 // ---------- Accounts → Savings record ----------
-// Every closed shift: its sales by where the money is (Foodpanda / Grab, GCash, cash) and half of
-// them, for the market (the stocks)
+// Every closed shift: its total sales split in half. One half is for the market (the stocks), less the
+// shift's pay out; the other half is the savings, taken from Foodpanda / Grab first, then GCash, then cash.
 const MARKET_PCT=50;
 function renderSavRec(){
   watchShiftOrders();
   const t=v=>v?.toDate?.()?.toLocaleString("en-PH",{month:"short",day:"numeric",hour:"numeric",minute:"2-digit"})||"";
   const rows=allShifts.filter(x=>x.closedAt).map(x=>{ const o=shiftOverview(x);
-    if(!o) return {x,plat:null,gcash:null,cash:null,mk:null};
-    const plat=o.money.platform, gcash=o.money.gcash, cash=o.money.cash;
-    return {x,plat,gcash,cash,mk:Math.round((plat+gcash+cash)*MARKET_PCT/100)}; });
-  const sum=k=>rows.reduce((a,r)=>a+(r[k]||0),0), c=n=>n==null?"—":peso(n);
+    const out=(x.moves||[]).filter(m=>m.type==="out").reduce((a,m)=>a+(m.amount||0),0);
+    if(!o) return {x,total:null,out};
+    const total=o.money.platform+o.money.gcash+o.money.cash, half=Math.round(total*MARKET_PCT/100), save=total-half;
+    const plat=Math.min(save,o.money.platform), gcash=Math.min(save-plat,o.money.gcash), cash=save-plat-gcash;
+    return {x,total,out,half,market:half-out,save,plat,gcash,cash}; });
+  const sum=k=>rows.reduce((a,r)=>a+(r[k]||0),0), c=n=>n==null?"—":n<0?"− "+peso(-n):peso(n);
+  const from=r=>[["Foodpanda",r.plat],["GCash",r.gcash],["Cash",r.cash]].filter(([,v])=>v).map(([l,v])=>`${l} ${peso(v)}`).join(" · ");
+  const T={plat:sum("plat"),gcash:sum("gcash"),cash:sum("cash")};
   $("#view").innerHTML=`<div class="card" style="margin-top:12px">
     <h2 style="color:var(--brand-deep)">Savings record</h2>
-    <p class="muted" style="font-size:.85rem;margin:4px 0 8px">Every closed shift: its sales by where the money is, and ${MARKET_PCT}% of them for the market (stocks).</p>
-    <div class="tablewrap"><table class="orders"><thead><tr><th>Shift</th><th class="n">Foodpanda</th><th class="n">GCash</th><th class="n">Cash</th><th class="n">${MARKET_PCT}% for market</th></tr></thead>
-    <tbody>${rows.map(r=>`<tr><td>Shift ${esc(t(r.x.openedAt))} – ${esc(t(r.x.closedAt))}</td><td class="n">${c(r.plat)}</td><td class="n">${c(r.gcash)}</td><td class="n">${c(r.cash)}</td><td class="n"><b>${c(r.mk)}</b></td></tr>`).join("")
-      ||`<tr><td colspan="5" class="muted">No closed shifts yet.</td></tr>`}</tbody>
-    ${rows.length?`<tfoot><tr style="font-weight:800;border-top:2px solid var(--line)"><td>Total (${plural(rows.length,"shift")})</td><td class="n">${peso(sum("plat"))}</td><td class="n">${peso(sum("gcash"))}</td><td class="n">${peso(sum("cash"))}</td>
-      <td class="n" style="color:var(--brand-deep)">${peso(sum("mk"))}</td></tr></tfoot>`:""}</table></div></div>`;
+    <p class="muted" style="font-size:.85rem;margin:4px 0 8px">Total sales (Foodpanda + GCash + cash) split in half: ${MARKET_PCT}% for the market less the pay out, and ${100-MARKET_PCT}% savings (from Foodpanda first, then GCash, then cash).</p>
+    <div class="tablewrap"><table class="orders"><thead><tr><th>Shift</th><th class="n">Total sales</th><th class="n">${MARKET_PCT}% for market <small class="muted">(less pay out)</small></th><th class="n">${100-MARKET_PCT}% savings</th></tr></thead>
+    <tbody>${rows.map(r=>`<tr><td>Shift ${esc(t(r.x.openedAt))} – ${esc(t(r.x.closedAt))}</td><td class="n">${c(r.total)}</td>
+      <td class="n"><b>${c(r.market)}</b>${r.out?`<div class="muted" style="font-size:.8rem">${peso(r.half)} − ${peso(r.out)} pay out</div>`:""}</td>
+      <td class="n"><b>${c(r.save)}</b>${r.save?`<div class="muted" style="font-size:.8rem">${from(r)}</div>`:""}</td></tr>`).join("")
+      ||`<tr><td colspan="4" class="muted">No closed shifts yet.</td></tr>`}</tbody>
+    ${rows.length?`<tfoot><tr style="font-weight:800;border-top:2px solid var(--line)"><td>Total (${plural(rows.length,"shift")})</td><td class="n">${peso(sum("total"))}</td>
+      <td class="n">${c(sum("market"))}${sum("out")?`<div class="muted" style="font-size:.8rem;font-weight:600">${peso(sum("half"))} − ${peso(sum("out"))} pay out</div>`:""}</td>
+      <td class="n" style="color:var(--brand-deep)">${peso(sum("save"))}<div class="muted" style="font-size:.8rem;font-weight:600">${from(T)}</div></td></tr></tfoot>`:""}</table></div></div>`;
 }
 // The cashier shift that was open at a time (for a sale added by hand), or none
 const shiftAt=d=>{ const t=d.getTime(); return allShifts.find(x=>!x.past && x.openedAt?.toMillis?.()<=t && t<=(x.closedAt?.toMillis?.()??Date.now())); };
