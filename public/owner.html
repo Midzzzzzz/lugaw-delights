@@ -147,7 +147,7 @@ const attOpen=new Set(); // Attendance: folded sections the owner opened
 let crew=[], duties=[], attErr="", attMsg="", attPeriod=null, attStaff=""; // staff attendance (see "Staff attendance & pay")
 let ledger=[], ledgerErr="", agreements={}, store={}, deliveryFees=null, feesSaved=false, feesErr="", reports=[], reportsErr="", subs=[], ordersSub=null, orders=[], sellers=[], kitchen=[], riders=[], contacts={}, open=null, teamErr="";
 let range="shift", pickedShift=null, tab="shifts", filter="all", search="";
-const ACCOUNTS=[["shifts","Shifts"],["savings","Fund"],["savrec","Savings record"],["exprec","Expense record"]]; // the Accounts tab and its sub-tabs
+const ACCOUNTS=[["shifts","Shifts"],["savings","Fund"],["savrec","Savings record"]]; // the Accounts tab and its sub-tabs
 let accTab="shifts";
 setupAlerts();
 const show=v=>["loginForm","notAdmin","dash"].forEach(id=>$("#"+id).hidden=id!==v);
@@ -201,7 +201,7 @@ function start(){
   subs.push(onSnapshot(query(collection(db,"ledger"),orderBy("date","desc")), s=>{
     // newest first: by date, then by when it was recorded
     const t=e=>e.createdAt?.toMillis?.()??Infinity;
-    ledger=s.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>a.date===b.date?t(b)-t(a):(a.date<b.date?1:-1)); ledgerErr=""; ledgerLoaded=true; scheduleAutoSave(); if(["savings","savrec","exprec"].includes(tab)) render();
+    ledger=s.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>a.date===b.date?t(b)-t(a):(a.date<b.date?1:-1)); ledgerErr=""; ledgerLoaded=true; scheduleAutoSave(); if(["savings","savrec"].includes(tab)) render();
   }, e=>{ ledgerErr="Couldn't load savings: "+friendlyError(e)+""; if(tab==="savings") render(); }));
   subs.push(onSnapshot(collection(db,"sellers"), s=>{ sellers=s.docs.map(d=>({id:d.id,...d.data()})); teamErr=""; render(); }, e=>{ teamErr="Couldn't load sellers: "+friendlyError(e)+""; render(); }));
   subs.push(onSnapshot(collection(db,"kitchen"), s=>{ kitchen=s.docs.map(d=>({id:d.id,...d.data()})); render(); }, ()=>{}));
@@ -411,7 +411,6 @@ function render(force){
   else if(tab==="reports") renderReports();
   else if(tab==="savings") renderFunds();
   else if(tab==="savrec") renderSavRec();
-  else if(tab==="exprec") renderExpRec();
   else if(tab==="attendance") renderAttendance();
   else if(tab==="analytics") renderAnalytics();
   else if(tab==="profit") renderProfit();
@@ -2230,7 +2229,7 @@ function watchShiftOrders(){
   if(liveOrdersFrom!=null && liveOrdersFrom<=from) return;
   stopLiveOrders?.(); liveOrdersFrom=from;
   stopLiveOrders=onSnapshot(query(collection(db,"orders"),where("createdAt",">=",Timestamp.fromMillis(from))),
-    q=>{ liveOrders=q.docs.map(d=>({id:d.id,...d.data()})); if(["shifts","savings","savrec","exprec"].includes(tab)) render(); }, ()=>{});
+    q=>{ liveOrders=q.docs.map(d=>({id:d.id,...d.data()})); if(["shifts","savings","savrec"].includes(tab)) render(); }, ()=>{});
   subs.push(()=>{ stopLiveOrders?.(); stopLiveOrders=null; liveOrdersFrom=null; liveOrders=null; });
 }
 function liveSummary(x){
@@ -2446,39 +2445,26 @@ function renderSavRec(){
   const sum=k=>rows.reduce((a,r)=>a+(r[k]||0),0), c=n=>n==null?"—":n<0?"− "+peso(-n):peso(n);
   $("#view").innerHTML=`<div class="card" style="margin-top:12px">
     <h2 style="color:var(--brand-deep)">Savings record</h2>
-    <p class="muted" style="font-size:.85rem;margin:4px 0 8px">${100-MARKET_PCT}% of each shift's total sales is saved: from Foodpanda first, then GCash, then cash. (The other ${MARKET_PCT}%, less the pay out, is for the market.)</p>
+    <p class="muted" style="font-size:.85rem;margin:4px 0 8px">${100-MARKET_PCT}% of each shift's total sales is saved: from Foodpanda first, then GCash, then cash. (The other ${MARKET_PCT}%, less the pay out, is for the market: tap + Add to save what was left after the market.)</p>
     <div class="tablewrap"><table class="orders"><thead><tr><th>Shift</th><th class="n">Foodpanda</th><th class="n">GCash</th><th class="n">Cash</th><th class="n">Total savings</th></tr></thead>
     <tbody>${rows.map(r=>`<tr><td>Shift ${esc(t(r.x.openedAt))} – ${esc(t(r.x.closedAt))}</td>
-      <td class="n">${c(r.total==null?null:r.plat)}</td><td class="n">${c(r.total==null?null:r.gcash)}</td><td class="n">${c(r.total==null?null:r.cash)}</td><td class="n"><b>${c(r.total==null?null:r.save)}</b>${r.left?`<div class="muted" style="font-size:.8rem">incl. ${peso(r.left)} left from market</div>`:""}</td></tr>`).join("")
+      <td class="n">${c(r.total==null?null:r.plat)}</td><td class="n">${c(r.total==null?null:r.gcash)}</td><td class="n">${c(r.total==null?null:r.cash)}</td><td class="n"><b>${c(r.total==null?null:r.save)}</b>${r.left?`<div class="muted" style="font-size:.8rem">incl. ${peso(r.left)} left from market <button class="btn ghost small" data-ml-del="mkleft-${esc(r.x.id)}">Delete</button></div>`
+        :`<div><button class="btn ghost small" data-ml-open="${esc(r.x.id)}">+ Add</button></div>`}</td></tr>
+      ${mlOpen===r.x.id&&!r.left?`<tr class="detail"><td colspan="5"><div class="btnrow" style="align-items:end;justify-content:flex-end">
+        <label class="f">Left from market (₱)<input type="number" inputmode="numeric" min="1" step="1" data-ml-amt="${esc(r.x.id)}" placeholder="e.g. 350" style="width:110px"></label>
+        <label class="f">Where<select data-ml-from="${esc(r.x.id)}" style="width:auto"><option value="cash">Cash</option><option value="gcash">GCash</option></select></label>
+        <button class="btn small" data-ml-save="${esc(r.x.id)}">Add to savings</button><button class="btn ghost small" data-ml-open="${esc(r.x.id)}">Cancel</button></div>
+        ${erMsg?`<p class="err" style="margin:6px 0 0;text-align:right">${esc(erMsg)}</p>`:""}</td></tr>`:""}`).join("")
       ||`<tr><td colspan="5" class="muted">No closed shifts yet.</td></tr>`}</tbody>
     ${rows.length?`<tfoot><tr style="font-weight:800;border-top:2px solid var(--line)"><td>Total (${plural(rows.length,"shift")})</td>
       <td class="n">${peso(sum("plat"))}</td><td class="n">${peso(sum("gcash"))}</td><td class="n">${peso(sum("cash"))}</td><td class="n" style="color:var(--brand-deep)">${peso(sum("save"))}</td></tr></tfoot>`:""}</table></div></div>`;
 }
-// ---------- Accounts → Expense record ----------
-// After the market: how much of each shift's market money was left. It's added to that shift's savings
-// (Savings record), as a savings entry "mkleft-<shift id>".
-let erMsg="";
-function renderExpRec(){
-  watchShiftOrders();
-  const t=v=>v?.toDate?.()?.toLocaleString("en-PH",{month:"short",day:"numeric",hour:"numeric",minute:"2-digit"})||"";
-  const rows=allShifts.filter(x=>x.closedAt).map(x=>({x,lo:leftOf(x.id)}));
-  const total=rows.reduce((a,r)=>a+(r.lo?r.lo.amount:0),0);
-  const where=lo=>lo.from?.gcash?"GCash":"Cash";
-  $("#view").innerHTML=`<div class="card" style="margin-top:12px">
-    <h2 style="color:var(--brand-deep)">Expense record</h2>
-    <p class="muted" style="font-size:.85rem;margin:4px 0 8px">After doing the market, type how much of the shift's market money is left. It's added to that shift's savings (Savings record).</p>
-    ${erMsg?`<p class="err" style="margin:0 0 8px">${esc(erMsg)}</p>`:""}
-    <div class="tablewrap"><table class="orders"><thead><tr><th>Shift</th><th class="n">Left from market</th></tr></thead>
-    <tbody>${rows.map(({x,lo})=>`<tr><td>Shift ${esc(t(x.openedAt))} – ${esc(t(x.closedAt))}</td>
-      <td class="n">${lo?`<b>${peso(lo.amount)}</b> <small class="muted">${where(lo)}</small> <button class="btn ghost small" data-ml-del="${esc(lo.id)}">Delete</button>`
-        :`<span class="btnrow" style="justify-content:flex-end;flex-wrap:nowrap"><input type="number" inputmode="numeric" min="1" step="1" data-ml-amt="${esc(x.id)}" placeholder="₱" aria-label="Left from market" style="width:90px">
-          <select data-ml-from="${esc(x.id)}" aria-label="Where" style="width:auto"><option value="cash">Cash</option><option value="gcash">GCash</option></select>
-          <button class="btn small" data-ml-save="${esc(x.id)}">Save</button></span>`}</td></tr>`).join("")
-      ||`<tr><td colspan="2" class="muted">No closed shifts yet.</td></tr>`}</tbody>
-    ${rows.length?`<tfoot><tr style="font-weight:800;border-top:2px solid var(--line)"><td>Total added to savings</td><td class="n" style="color:var(--brand-deep)">${peso(total)}</td></tr></tfoot>`:""}</table></div></div>`;
-}
+// Savings record: what was left from a shift's market money after doing the market, added to its savings
+// (a savings entry "mkleft-<shift id>")
+let erMsg="", mlOpen=null;
 $("#view").addEventListener("click",async e=>{
-  if(tab!=="exprec") return;
+  if(tab!=="savrec") return;
+  const op=e.target.closest("[data-ml-open]"); if(op){ mlOpen=mlOpen===op.dataset.mlOpen?null:op.dataset.mlOpen; erMsg=""; return render(true); }
   const sv=e.target.closest("[data-ml-save]");
   if(sv){ const id=sv.dataset.mlSave, x=allShifts.find(y=>y.id===id); if(!x) return;
     const amount=Math.floor(Number(document.querySelector(`[data-ml-amt="${id}"]`).value)), src=document.querySelector(`[data-ml-from="${id}"]`).value;
@@ -2488,7 +2474,7 @@ $("#view").addEventListener("click",async e=>{
     const t=v=>v.toDate().toLocaleString("en-PH",{month:"short",day:"numeric",hour:"numeric",minute:"2-digit"});
     try{ await setDoc(doc(db,"ledger","mkleft-"+id),{type:"saving",amount,from:{platform:0,gcash:src==="gcash"?amount:0,cash:src==="cash"?amount:0},
         date:ymd(businessDate(x.closedAt.toDate())),note:`Left from the market · Shift ${t(x.openedAt)} – ${t(x.closedAt)}`.slice(0,120),createdAt:serverTimestamp(),createdBy:auth.currentUser.uid});
-      document.activeElement?.blur(); }
+      document.activeElement?.blur(); mlOpen=null; }
     catch(x){ erMsg="Couldn't save: "+friendlyError(x); }
     return render(true); }
   const d=e.target.closest("[data-ml-del]"); if(!d) return;
