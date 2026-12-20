@@ -147,7 +147,7 @@ const attOpen=new Set(); // Attendance: folded sections the owner opened
 let crew=[], duties=[], attErr="", attMsg="", attPeriod=null, attStaff=""; // staff attendance (see "Staff attendance & pay")
 let ledger=[], ledgerErr="", agreements={}, store={}, deliveryFees=null, feesSaved=false, feesErr="", reports=[], reportsErr="", subs=[], ordersSub=null, orders=[], sellers=[], kitchen=[], riders=[], contacts={}, open=null, teamErr="";
 let range="shift", pickedShift=null, tab="shifts", filter="all", search="";
-const ACCOUNTS=[["shifts","Shifts"],["savings","Fund"]]; // the Accounts tab and its sub-tabs
+const ACCOUNTS=[["shifts","Shifts"],["savings","Fund"],["savrec","Savings record"]]; // the Accounts tab and its sub-tabs
 let accTab="shifts";
 setupAlerts();
 const show=v=>["loginForm","notAdmin","dash"].forEach(id=>$("#"+id).hidden=id!==v);
@@ -410,6 +410,7 @@ function render(force){
   else if(tab==="team") renderTeam();
   else if(tab==="reports") renderReports();
   else if(tab==="savings") renderFunds();
+  else if(tab==="savrec") renderSavRec();
   else if(tab==="attendance") renderAttendance();
   else if(tab==="analytics") renderAnalytics();
   else if(tab==="profit") renderProfit();
@@ -2228,7 +2229,7 @@ function watchShiftOrders(){
   if(liveOrdersFrom!=null && liveOrdersFrom<=from) return;
   stopLiveOrders?.(); liveOrdersFrom=from;
   stopLiveOrders=onSnapshot(query(collection(db,"orders"),where("createdAt",">=",Timestamp.fromMillis(from))),
-    q=>{ liveOrders=q.docs.map(d=>({id:d.id,...d.data()})); if(tab==="shifts"||tab==="savings") render(); }, ()=>{});
+    q=>{ liveOrders=q.docs.map(d=>({id:d.id,...d.data()})); if(tab==="shifts"||tab==="savings"||tab==="savrec") render(); }, ()=>{});
   subs.push(()=>{ stopLiveOrders?.(); stopLiveOrders=null; liveOrdersFrom=null; liveOrders=null; });
 }
 function liveSummary(x){
@@ -2423,6 +2424,27 @@ $("#view").addEventListener("submit",async e=>{
     document.activeElement?.blur(); render(true); }
   catch(x){ btn.disabled=false; fundMsg=friendlyError(x); render(true); }
 });
+// ---------- Accounts → Savings record ----------
+// Every closed shift: its sales by where the money is (Foodpanda / Grab, GCash, cash) and half of
+// them, for the market (the stocks)
+const MARKET_PCT=50;
+function renderSavRec(){
+  watchShiftOrders();
+  const t=v=>v?.toDate?.()?.toLocaleString("en-PH",{month:"short",day:"numeric",hour:"numeric",minute:"2-digit"})||"";
+  const rows=allShifts.filter(x=>x.closedAt).map(x=>{ const o=shiftOverview(x);
+    if(!o) return {x,plat:null,gcash:null,cash:null,mk:null};
+    const plat=o.money.platform, gcash=o.money.gcash, cash=o.money.cash;
+    return {x,plat,gcash,cash,mk:Math.round((plat+gcash+cash)*MARKET_PCT/100)}; });
+  const sum=k=>rows.reduce((a,r)=>a+(r[k]||0),0), c=n=>n==null?"—":peso(n);
+  $("#view").innerHTML=`<div class="card" style="margin-top:12px">
+    <h2 style="color:var(--brand-deep)">Savings record</h2>
+    <p class="muted" style="font-size:.85rem;margin:4px 0 8px">Every closed shift: its sales by where the money is, and ${MARKET_PCT}% of them for the market (stocks).</p>
+    <div class="tablewrap"><table class="orders"><thead><tr><th>Shift</th><th class="n">Foodpanda</th><th class="n">GCash</th><th class="n">Cash</th><th class="n">${MARKET_PCT}% for market</th></tr></thead>
+    <tbody>${rows.map(r=>`<tr><td>Shift ${esc(t(r.x.openedAt))} – ${esc(t(r.x.closedAt))}</td><td class="n">${c(r.plat)}</td><td class="n">${c(r.gcash)}</td><td class="n">${c(r.cash)}</td><td class="n"><b>${c(r.mk)}</b></td></tr>`).join("")
+      ||`<tr><td colspan="5" class="muted">No closed shifts yet.</td></tr>`}</tbody>
+    ${rows.length?`<tfoot><tr style="font-weight:800;border-top:2px solid var(--line)"><td>Total (${plural(rows.length,"shift")})</td><td class="n">${peso(sum("plat"))}</td><td class="n">${peso(sum("gcash"))}</td><td class="n">${peso(sum("cash"))}</td>
+      <td class="n" style="color:var(--brand-deep)">${peso(sum("mk"))}</td></tr></tfoot>`:""}</table></div></div>`;
+}
 // The cashier shift that was open at a time (for a sale added by hand), or none
 const shiftAt=d=>{ const t=d.getTime(); return allShifts.find(x=>!x.past && x.openedAt?.toMillis?.()<=t && t<=(x.closedAt?.toMillis?.()??Date.now())); };
 // ---------- Recording past shifts ----------
