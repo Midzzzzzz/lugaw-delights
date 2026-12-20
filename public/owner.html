@@ -2452,8 +2452,7 @@ function renderSavRec(){
       <td class="n">${peso(sum("plat"))}</td><td class="n">${peso(sum("gcash"))}</td><td class="n">${peso(sum("cash"))}</td><td class="n" style="color:var(--brand-deep)">${peso(sum("save"))}</td></tr></tfoot>`:""}</table></div></div>`;
 }
 // ---------- Accounts → Expense record ----------
-// The market money (each closed shift's 50% less its pay out) against every expense: the stocks bought
-// (seller app or here) and the expenses recorded (Fund, staff pay)
+// Every expense: the stocks bought (seller app or here) and the expenses recorded (Fund, staff pay)
 let buys=null, stopBuys=null, erMsg="";
 function watchBuys(){
   if(stopBuys) return;
@@ -2466,11 +2465,10 @@ function renderExpRec(){
   const day=d=>new Date(d+"T00:00").toLocaleDateString("en-PH",{month:"short",day:"numeric"});
   const atOf=(d,c)=>new Date(d+"T12:00").getTime()+((c?.toMillis?.()||0)%43200000);
   const rows=[
-    ...allShifts.filter(x=>x.closedAt).map(halves).filter(r=>r.total!=null).map(r=>({at:r.x.closedAt.toMillis(),label:`Shift ${t(r.x.openedAt)} – ${t(r.x.closedAt)}`,sub:r.out?`${peso(r.half)} − ${peso(r.out)} pay out`:"",inn:r.market})),
     ...(buys||[]).map(b=>({at:atOf(b.date,b.createdAt),label:`Stocks · ${b.note||""}`,sub:`${day(b.date)}${b.byName?" · "+b.byName:""}`,out:b.amount,buy:b.id})),
     ...ledger.filter(e=>e.type==="expense").map(e=>({at:atOf(e.date,e.createdAt),label:`${e.category||"Expense"}${e.note?" · "+e.note:""}`,sub:day(e.date),out:e.amount,led:e.id})),
   ].sort((a,b)=>b.at-a.at);
-  const sum=k=>rows.reduce((a,r)=>a+(r[k]||0),0), bal=n=>n<0?"− "+peso(-n):peso(n);
+  const sum=k=>rows.reduce((a,r)=>a+(r[k]||0),0);
   $("#view").innerHTML=`<form class="card" id="erForm" novalidate style="margin-top:12px;display:grid;gap:10px;max-width:620px">
     <h2 style="color:var(--brand-deep);font-size:1.2rem">Add stocks bought</h2>
     <div class="btnrow" style="align-items:end">
@@ -2482,14 +2480,13 @@ function renderExpRec(){
   </form>
   <div class="card" style="margin-top:12px">
     <h2 style="color:var(--brand-deep);font-size:1.2rem">Expense record</h2>
-    <p class="muted" style="font-size:.85rem;margin:4px 0 8px">${MARKET_PCT}% of each shift's total sales, less its pay out, is for the market. Every expense comes off it: stocks bought (also from the seller app) and the expenses recorded (staff pay, Fund).</p>
-    <div class="tablewrap"><table class="orders"><thead><tr><th>Details</th><th class="n">${MARKET_PCT}% for market</th><th class="n">Expenses</th><th></th></tr></thead>
-    <tbody>${rows.map(r=>`<tr><td>${r.out?`<span class="pill work">Expense</span> `:""}${esc(r.label)}${r.sub?`<div class="muted" style="font-size:.8rem">${esc(r.sub)}</div>`:""}</td>
-      <td class="n">${r.inn!=null?`<span style="color:var(--ok)">${bal(r.inn)}</span>`:`<span class="muted">—</span>`}</td>
-      <td class="n">${r.out?`<span style="color:var(--brand-deep)">− ${peso(r.out)}</span>`:`<span class="muted">—</span>`}</td>
+    <p class="muted" style="font-size:.85rem;margin:4px 0 8px">Every expense: stocks bought (also from the seller app), staff pay and the expenses recorded in Fund.</p>
+    <div class="tablewrap"><table class="orders"><thead><tr><th>Details</th><th class="n">Amount</th><th></th></tr></thead>
+    <tbody>${rows.map(r=>`<tr><td>${esc(r.label)}${r.sub?`<div class="muted" style="font-size:.8rem">${esc(r.sub)}</div>`:""}</td>
+      <td class="n">${peso(r.out)}</td>
       <td>${r.buy?`<button class="btn ghost small" data-er-del="${esc(r.buy)}">Delete</button>`:r.led?`<button class="btn ghost small" data-ledger-del="${esc(r.led)}">Delete</button>`:""}</td></tr>`).join("")
-      ||`<tr><td colspan="4" class="muted">Nothing yet.</td></tr>`}</tbody>
-    ${rows.length?`<tfoot><tr style="font-weight:800;border-top:2px solid var(--line)"><td>Total</td><td class="n">${bal(sum("inn"))}</td><td class="n">− ${peso(sum("out"))}</td><td></td></tr></tfoot>`:""}</table></div></div>`;
+      ||`<tr><td colspan="3" class="muted">No expenses yet.</td></tr>`}</tbody>
+    ${rows.length?`<tfoot><tr style="font-weight:800;border-top:2px solid var(--line)"><td>Total (${plural(rows.length,"expense")})</td><td class="n" style="color:var(--brand-deep)">${peso(sum("out"))}</td><td></td></tr></tfoot>`:""}</table></div></div>`;
 }
 $("#view").addEventListener("submit",async e=>{
   if(e.target.id!=="erForm") return; e.preventDefault();
