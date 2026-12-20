@@ -147,7 +147,7 @@ const attOpen=new Set(); // Attendance: folded sections the owner opened
 let crew=[], duties=[], attErr="", attMsg="", attPeriod=null, attStaff=""; // staff attendance (see "Staff attendance & pay")
 let ledger=[], ledgerErr="", agreements={}, store={}, deliveryFees=null, feesSaved=false, feesErr="", reports=[], reportsErr="", subs=[], ordersSub=null, orders=[], sellers=[], kitchen=[], riders=[], contacts={}, open=null, teamErr="";
 let range="shift", pickedShift=null, tab="shifts", filter="all", search="";
-const ACCOUNTS=[["shifts","Shifts"],["savings","Fund"],["savrec","Savings record"]]; // the Accounts tab and its sub-tabs
+const ACCOUNTS=[["shifts","Shifts"],["savings","Fund"],["savrec","Savings record"],["exprec","Expense record"]]; // the Accounts tab and its sub-tabs
 let accTab="shifts";
 setupAlerts();
 const show=v=>["loginForm","notAdmin","dash"].forEach(id=>$("#"+id).hidden=id!==v);
@@ -411,6 +411,7 @@ function render(force){
   else if(tab==="reports") renderReports();
   else if(tab==="savings") renderFunds();
   else if(tab==="savrec") renderSavRec();
+  else if(tab==="exprec") renderExpRec();
   else if(tab==="attendance") renderAttendance();
   else if(tab==="analytics") renderAnalytics();
   else if(tab==="profit") renderProfit();
@@ -2229,7 +2230,7 @@ function watchShiftOrders(){
   if(liveOrdersFrom!=null && liveOrdersFrom<=from) return;
   stopLiveOrders?.(); liveOrdersFrom=from;
   stopLiveOrders=onSnapshot(query(collection(db,"orders"),where("createdAt",">=",Timestamp.fromMillis(from))),
-    q=>{ liveOrders=q.docs.map(d=>({id:d.id,...d.data()})); if(tab==="shifts"||tab==="savings"||tab==="savrec") render(); }, ()=>{});
+    q=>{ liveOrders=q.docs.map(d=>({id:d.id,...d.data()})); if(["shifts","savings","savrec","exprec"].includes(tab)) render(); }, ()=>{});
   subs.push(()=>{ stopLiveOrders?.(); stopLiveOrders=null; liveOrdersFrom=null; liveOrders=null; });
 }
 function liveSummary(x){
@@ -2428,15 +2429,17 @@ $("#view").addEventListener("submit",async e=>{
 // Every closed shift: its total sales split in half. One half is for the market (the stocks), less the
 // shift's pay out; the other half is the savings, taken from Foodpanda / Grab first, then GCash, then cash.
 const MARKET_PCT=50;
+function halves(x){
+  const o=shiftOverview(x), out=(x.moves||[]).filter(m=>m.type==="out").reduce((a,m)=>a+(m.amount||0),0);
+  if(!o) return {x,total:null,out};
+  const total=o.money.platform+o.money.gcash+o.money.cash, half=Math.round(total*MARKET_PCT/100), save=total-half;
+  const plat=Math.min(save,o.money.platform), gcash=Math.min(save-plat,o.money.gcash), cash=save-plat-gcash;
+  return {x,total,out,half,market:half-out,save,plat,gcash,cash};
+}
 function renderSavRec(){
   watchShiftOrders();
   const t=v=>v?.toDate?.()?.toLocaleString("en-PH",{month:"short",day:"numeric",hour:"numeric",minute:"2-digit"})||"";
-  const rows=allShifts.filter(x=>x.closedAt).map(x=>{ const o=shiftOverview(x);
-    const out=(x.moves||[]).filter(m=>m.type==="out").reduce((a,m)=>a+(m.amount||0),0);
-    if(!o) return {x,total:null,out};
-    const total=o.money.platform+o.money.gcash+o.money.cash, half=Math.round(total*MARKET_PCT/100), save=total-half;
-    const plat=Math.min(save,o.money.platform), gcash=Math.min(save-plat,o.money.gcash), cash=save-plat-gcash;
-    return {x,total,out,half,market:half-out,save,plat,gcash,cash}; });
+  const rows=allShifts.filter(x=>x.closedAt).map(halves);
   const sum=k=>rows.reduce((a,r)=>a+(r[k]||0),0), c=n=>n==null?"—":n<0?"− "+peso(-n):peso(n);
   $("#view").innerHTML=`<div class="card" style="margin-top:12px">
     <h2 style="color:var(--brand-deep)">Savings record</h2>
@@ -2448,6 +2451,67 @@ function renderSavRec(){
     ${rows.length?`<tfoot><tr style="font-weight:800;border-top:2px solid var(--line)"><td>Total (${plural(rows.length,"shift")})</td>
       <td class="n">${peso(sum("plat"))}</td><td class="n">${peso(sum("gcash"))}</td><td class="n">${peso(sum("cash"))}</td><td class="n" style="color:var(--brand-deep)">${peso(sum("save"))}</td></tr></tfoot>`:""}</table></div></div>`;
 }
+// ---------- Accounts → Expense record ----------
+// The market money (each closed shift's 50% less its pay out) against every expense: the stocks bought
+// (seller app or here) and the expenses recorded (Fund, staff pay)
+let buys=null, stopBuys=null, erMsg="";
+function watchBuys(){
+  if(stopBuys) return;
+  stopBuys=onSnapshot(collection(db,"stockBuys"), q=>{ buys=q.docs.map(d=>({id:d.id,...d.data()})); if(tab==="exprec") render(); }, ()=>{ buys=[]; });
+  subs.push(()=>{ stopBuys?.(); stopBuys=null; buys=null; });
+}
+function renderExpRec(){
+  watchShiftOrders(); watchBuys();
+  const t=v=>v?.toDate?.()?.toLocaleString("en-PH",{month:"short",day:"numeric",hour:"numeric",minute:"2-digit"})||"";
+  const day=d=>new Date(d+"T00:00").toLocaleDateString("en-PH",{month:"short",day:"numeric"});
+  const atOf=(d,c)=>new Date(d+"T12:00").getTime()+((c?.toMillis?.()||0)%43200000);
+  const rows=[
+    ...allShifts.filter(x=>x.closedAt).map(halves).filter(r=>r.total!=null).map(r=>({at:r.x.closedAt.toMillis(),label:`Shift ${t(r.x.openedAt)} – ${t(r.x.closedAt)}`,sub:r.out?`${peso(r.half)} − ${peso(r.out)} pay out`:"",inn:r.market})),
+    ...(buys||[]).map(b=>({at:atOf(b.date,b.createdAt),label:`Stocks · ${b.note||""}`,sub:`${day(b.date)}${b.byName?" · "+b.byName:""}`,out:b.amount,buy:b.id})),
+    ...ledger.filter(e=>e.type==="expense").map(e=>({at:atOf(e.date,e.createdAt),label:`${e.category||"Expense"}${e.note?" · "+e.note:""}`,sub:day(e.date),out:e.amount,led:e.id})),
+  ].sort((a,b)=>b.at-a.at);
+  const sum=k=>rows.reduce((a,r)=>a+(r[k]||0),0), left=sum("inn")-sum("out"), bal=n=>n<0?"− "+peso(-n):peso(n);
+  $("#view").innerHTML=`<div class="stat" style="margin-top:12px;border:2px solid var(--brand)"><b style="font-size:1.8rem">${bal(left)}</b><span>Money left for the market <small class="muted">(${peso(sum("inn"))} in − ${peso(sum("out"))} spent)</small></span></div>
+  <form class="card" id="erForm" novalidate style="margin-top:12px;display:grid;gap:10px;max-width:620px">
+    <h2 style="color:var(--brand-deep);font-size:1.2rem">Add stocks bought</h2>
+    <div class="btnrow" style="align-items:end">
+      <label class="f">Date<input type="date" id="er-date" value="${todayStr()}" max="${todayStr()}" style="width:auto"></label>
+      <label class="f">Amount (₱)<input id="er-amt" type="number" inputmode="numeric" min="1" step="1" placeholder="e.g. 1250" style="width:120px"></label>
+      <label class="f" style="flex:1;min-width:170px">What was bought?<input id="er-note" maxlength="80" placeholder="e.g. 2 sacks rice"></label>
+      <button class="btn" type="submit">Add</button></div>
+    ${erMsg?`<p class="err" style="margin:0">${esc(erMsg)}</p>`:""}
+  </form>
+  <div class="card" style="margin-top:12px">
+    <h2 style="color:var(--brand-deep);font-size:1.2rem">Expense record</h2>
+    <p class="muted" style="font-size:.85rem;margin:4px 0 8px">${MARKET_PCT}% of each shift's total sales, less its pay out, is for the market. Every expense comes off it: stocks bought (also from the seller app) and the expenses recorded (staff pay, Fund).</p>
+    <div class="tablewrap"><table class="orders"><thead><tr><th>Details</th><th class="n">${MARKET_PCT}% for market</th><th class="n">Expenses</th><th></th></tr></thead>
+    <tbody>${rows.map(r=>`<tr><td>${r.out?`<span class="pill work">Expense</span> `:""}${esc(r.label)}${r.sub?`<div class="muted" style="font-size:.8rem">${esc(r.sub)}</div>`:""}</td>
+      <td class="n">${r.inn!=null?`<span style="color:var(--ok)">${bal(r.inn)}</span>`:`<span class="muted">—</span>`}</td>
+      <td class="n">${r.out?`<span style="color:var(--brand-deep)">− ${peso(r.out)}</span>`:`<span class="muted">—</span>`}</td>
+      <td>${r.buy?`<button class="btn ghost small" data-er-del="${esc(r.buy)}">Delete</button>`:r.led?`<button class="btn ghost small" data-ledger-del="${esc(r.led)}">Delete</button>`:""}</td></tr>`).join("")
+      ||`<tr><td colspan="4" class="muted">Nothing yet.</td></tr>`}</tbody>
+    ${rows.length?`<tfoot><tr style="font-weight:800;border-top:2px solid var(--line)"><td>Total</td><td class="n">${bal(sum("inn"))}</td><td class="n">− ${peso(sum("out"))}</td><td></td></tr>
+      <tr style="font-weight:800"><td>Money left</td><td class="n" colspan="2" style="color:var(--brand-deep)">${bal(left)}</td><td></td></tr></tfoot>`:""}</table></div></div>`;
+}
+$("#view").addEventListener("submit",async e=>{
+  if(e.target.id!=="erForm") return; e.preventDefault();
+  const amount=Math.floor(Number($("#er-amt").value)), date=$("#er-date").value, note=$("#er-note").value.trim();
+  erMsg="";
+  if(!Number.isFinite(amount)||amount<1) erMsg="Type an amount of ₱1 or more.";
+  else if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||date>todayStr()) erMsg="Choose a date (not in the future).";
+  else if(!note) erMsg="Say what was bought.";
+  if(erMsg) return render(true);
+  e.target.querySelector("button[type=submit]").disabled=true;
+  try{ await setDoc(doc(collection(db,"stockBuys")),{date,amount,note,by:auth.currentUser.uid,byName:"Owner",createdAt:serverTimestamp()}); document.activeElement?.blur(); }
+  catch(x){ erMsg="Couldn't save: "+friendlyError(x); }
+  render(true);
+});
+$("#view").addEventListener("click",async e=>{
+  const d=e.target.closest("[data-er-del]"); if(!d) return;
+  if(d.dataset.sure!=="1"){ d.dataset.sure="1"; d.textContent="Delete? Tap again"; return; }
+  d.disabled=true;
+  try{ await deleteDoc(doc(db,"stockBuys",d.dataset.erDel)); }catch(x){ d.disabled=false; d.textContent=friendlyError(x); }
+});
 // The cashier shift that was open at a time (for a sale added by hand), or none
 const shiftAt=d=>{ const t=d.getTime(); return allShifts.find(x=>!x.past && x.openedAt?.toMillis?.()<=t && t<=(x.closedAt?.toMillis?.()??Date.now())); };
 // ---------- Recording past shifts ----------
