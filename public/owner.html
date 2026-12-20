@@ -2470,9 +2470,8 @@ function renderExpRec(){
     ...(buys||[]).map(b=>({at:atOf(b.date,b.createdAt),label:`Stocks · ${b.note||""}`,sub:`${day(b.date)}${b.byName?" · "+b.byName:""}`,out:b.amount,buy:b.id})),
     ...ledger.filter(e=>e.type==="expense").map(e=>({at:atOf(e.date,e.createdAt),label:`${e.category||"Expense"}${e.note?" · "+e.note:""}`,sub:day(e.date),out:e.amount,led:e.id})),
   ].sort((a,b)=>b.at-a.at);
-  const sum=k=>rows.reduce((a,r)=>a+(r[k]||0),0), left=sum("inn")-sum("out"), bal=n=>n<0?"− "+peso(-n):peso(n);
-  $("#view").innerHTML=`<div class="stat" style="margin-top:12px;border:2px solid var(--brand)"><b style="font-size:1.8rem">${bal(left)}</b><span>Money left for the market <small class="muted">(${peso(sum("inn"))} in − ${peso(sum("out"))} spent)</small></span></div>
-  <form class="card" id="erForm" novalidate style="margin-top:12px;display:grid;gap:10px;max-width:620px">
+  const sum=k=>rows.reduce((a,r)=>a+(r[k]||0),0), bal=n=>n<0?"− "+peso(-n):peso(n);
+  $("#view").innerHTML=`<form class="card" id="erForm" novalidate style="margin-top:12px;display:grid;gap:10px;max-width:620px">
     <h2 style="color:var(--brand-deep);font-size:1.2rem">Add stocks bought</h2>
     <div class="btnrow" style="align-items:end">
       <label class="f">Date<input type="date" id="er-date" value="${todayStr()}" max="${todayStr()}" style="width:auto"></label>
@@ -2490,8 +2489,7 @@ function renderExpRec(){
       <td class="n">${r.out?`<span style="color:var(--brand-deep)">− ${peso(r.out)}</span>`:`<span class="muted">—</span>`}</td>
       <td>${r.buy?`<button class="btn ghost small" data-er-del="${esc(r.buy)}">Delete</button>`:r.led?`<button class="btn ghost small" data-ledger-del="${esc(r.led)}">Delete</button>`:""}</td></tr>`).join("")
       ||`<tr><td colspan="4" class="muted">Nothing yet.</td></tr>`}</tbody>
-    ${rows.length?`<tfoot><tr style="font-weight:800;border-top:2px solid var(--line)"><td>Total</td><td class="n">${bal(sum("inn"))}</td><td class="n">− ${peso(sum("out"))}</td><td></td></tr>
-      <tr style="font-weight:800"><td>Money left</td><td class="n" colspan="2" style="color:var(--brand-deep)">${bal(left)}</td><td></td></tr></tfoot>`:""}</table></div></div>`;
+    ${rows.length?`<tfoot><tr style="font-weight:800;border-top:2px solid var(--line)"><td>Total</td><td class="n">${bal(sum("inn"))}</td><td class="n">− ${peso(sum("out"))}</td><td></td></tr></tfoot>`:""}</table></div></div>`;
 }
 $("#view").addEventListener("submit",async e=>{
   if(e.target.id!=="erForm") return; e.preventDefault();
