@@ -2266,7 +2266,7 @@ function nums(x){
   return { sales, out, total, final:total==null?null:total+d };
 }
 // The Money list, for every closed shift: Sales (cash + GCash + Foodpanda / Grab) − its share of the fixed
-// expenses − pay out − 25% savings (of the sales after the fixed expenses and pay out) = Final sales (for the stocks)
+// expenses − pay out − 25% savings (of the sales after the fixed expenses and pay out) = Market fund (for the stocks)
 const SAVE_PCT=25;
 function shiftMoney(x){
   const o=x.overview, sales=o?o.money.cash+o.money.gcash+o.money.platform:x.summary?x.summary.sales:null;
@@ -2300,8 +2300,8 @@ function shiftsReportHTML(){
     <table><thead>
       <tr class="pagehead"><th colspan="7"><div class="head"><img src="${location.origin}/logo.jpg" alt=""><div><h1>${esc(SHOP.name)}</h1><div>${esc(SHOP.receiptAddress||SHOP.pickupAddress||"")} · ${esc(SHOP.phone||"")}</div></div></div>
         <h2>Money report</h2><div class="muted">${esc(period)} · ${plural(list.length,"shift")} · Printed ${esc(new Date().toLocaleString("en-PH",{dateStyle:"medium",timeStyle:"short"}))}</div>
-        <div class="how">Sales = Cash + GCash + Foodpanda / Grab. Fixed expenses = a day's fixed expenses ÷ ${shiftsPerDay()} shifts, the same for every shift. Savings = ${SAVE_PCT}% of (Sales − pay out − fixed expenses). Final sales = Sales − pay out − fixed expenses − savings: what's left for the stocks. Worked out when each shift is closed.</div></th></tr>
-      <tr><th>Opened</th><th>Closed</th><th class="n">Sales</th><th class="n">Pay out</th><th class="n">Fixed expenses</th><th class="n">${SAVE_PCT}% savings</th><th class="n">Final sales</th></tr></thead><tbody>
+        <div class="how">Sales = Cash + GCash + Foodpanda / Grab. Fixed expenses = a day's fixed expenses ÷ ${shiftsPerDay()} shifts, the same for every shift. Savings = ${SAVE_PCT}% of (Sales − pay out − fixed expenses). Market fund = Sales − pay out − fixed expenses − savings: what's left for the stocks. Worked out when each shift is closed.</div></th></tr>
+      <tr><th>Opened</th><th>Closed</th><th class="n">Sales</th><th class="n">Pay out</th><th class="n">Fixed expenses</th><th class="n">${SAVE_PCT}% savings</th><th class="n">Market fund</th></tr></thead><tbody>
       ${rows.map(({x,v})=>`<tr><td>${esc(t(x.openedAt))}</td><td>${x.closedAt?esc(t(x.closedAt)):"open now"}</td>
         <td class="n">${v.sales==null?"—":peso(v.sales)}</td><td class="n">${minus(v.out)}</td><td class="n">${v.fixed==null?"—":minus(v.fixed)}</td><td class="n">${v.save==null?"—":minus(v.save)}</td>
         <td class="n b">${v.final==null?"—":signed(v.final)}</td></tr>`).join("")||`<tr><td colspan="7" class="muted">No shifts.</td></tr>`}
@@ -2351,10 +2351,10 @@ function renderShifts(){
   $("#view").innerHTML=`<div class="card" style="margin-top:12px">
     <div class="toolbar" style="justify-content:space-between"><h2 style="color:var(--brand-deep)">Shifts <small class="muted" style="font-weight:600">(since Dec 16, 2026)</small></h2>
       ${allShifts.length?`<button class="btn small" type="button" data-shprint>Print / PDF</button>`:""}</div>
-    <p class="muted" style="font-size:.85rem;margin:4px 0 8px">Sales (cash + GCash + Foodpanda) − pay out − fixed expenses − ${SAVE_PCT}% savings (of the sales after pay out and fixed expenses) = Final sales, for the stocks. Worked out when each shift is closed. Tap a shift for its details.</p>
+    <p class="muted" style="font-size:.85rem;margin:4px 0 8px">Sales (cash + GCash + Foodpanda) − pay out − fixed expenses − ${SAVE_PCT}% savings (of the sales after pay out and fixed expenses) = Market fund, for the stocks. Worked out when each shift is closed. Tap a shift for its details.</p>
     ${fixedList().length?"":`<div class="flag">No fixed expenses set yet. <button class="btn small" type="button" data-goto="settings">Set fixed expenses</button></div>`}
     ${shiftsErr?`<div class="flag">${esc(shiftsErr)}</div>`:""}
-    <div class="tablewrap"><table class="orders shiftlist"><thead><tr><th>Opened</th><th>Closed</th><th class="n">Sales</th><th class="n">Pay out</th><th class="n">Fixed expenses</th><th class="n">${SAVE_PCT}% savings</th><th class="n">Final sales</th></tr></thead>
+    <div class="tablewrap"><table class="orders shiftlist"><thead><tr><th>Opened</th><th>Closed</th><th class="n">Sales</th><th class="n">Pay out</th><th class="n">Fixed expenses</th><th class="n">${SAVE_PCT}% savings</th><th class="n">Market fund</th></tr></thead>
     <tbody>${rows.map(({x,v})=>`<tr class="row" data-shopen="${esc(x.id)}"><td>${t(x.openedAt)}</td><td>${x.closedAt?t(x.closedAt):`<span class="pill go">Open now</span>`}</td>
       <td class="n">${v.sales==null?"—":peso(v.sales)}</td><td class="n">${minus(v.out)}</td><td class="n">${v.fixed==null?"—":minus(v.fixed)}</td><td class="n">${v.save==null?"—":minus(v.save)}</td>
       <td class="n"><b>${v.final==null?"—":signed(v.final)}</b></td></tr>
@@ -2367,7 +2367,7 @@ function renderShifts(){
       <div><span>Pay out</span><span>${minus(sum("out"))}</span></div>
       <div><span>Fixed expenses</span><span>${minus(sum("fixed"))}</span></div>
       <div><span>${SAVE_PCT}% savings</span><span>${minus(sum("save"))}</span></div>
-      <div class="grand"><span>Final sales <small class="muted">(for the stocks)</small></span><span>${signed(sum("final"))}</span></div></div>`:""}</div>`;
+      <div class="grand"><span>Market fund <small class="muted">(for the stocks)</small></span><span>${signed(sum("final"))}</span></div></div>`:""}</div>`;
 }
 // ---------- Accounts → Fund ----------
 // Two funds filled by every closed shift (see shiftMoney): its fixed expenses and its 25% savings.
