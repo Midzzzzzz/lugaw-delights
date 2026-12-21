@@ -2353,18 +2353,18 @@ function shiftsCard(full){
   const rows=shown.map(x=>({x,v:shiftMoney(x)})), sum=k=>rows.reduce((a,r)=>a+(r.v.final==null?0:r.v[k]||0),0), closed=rows.filter(r=>r.v.final!=null).length;
   const none=n=>`<tr><td colspan="${n}" class="muted">No shifts yet. Sellers open one on the seller dashboard.</td></tr>`;
   if(!full){
-    const m=x=>x.overview?.money, all=k=>rows.reduce((a,r)=>a+(k(r)||0),0), c=n=>n==null?"—":signed(n);
+    const m=x=>x.overview?.money, cash=(x,v)=>m(x)?m(x).cash-v.out:null, all=k=>rows.reduce((a,r)=>a+(k(r)||0),0), c=n=>n==null?"—":signed(n);
     return `<div class="card" style="margin-top:12px">
     <h2 style="color:var(--brand-deep)">Shifts <small class="muted" style="font-weight:600">(since Dec 16, 2026)</small></h2>
-    <p class="muted" style="font-size:.85rem;margin:4px 0 8px">Sales − pay out = Total sales. Tap a shift for its details.</p>
+    <p class="muted" style="font-size:.85rem;margin:4px 0 8px">Sales − pay out = Total sales = Foodpanda + GCash + cash. Tap a shift for its details.</p>
     ${shiftsErr?`<div class="flag">${esc(shiftsErr)}</div>`:""}
-    <div class="tablewrap"><table class="orders shiftlist"><thead><tr><th>Opened</th><th>Closed</th><th class="n">Sales</th><th class="n">Pay out</th><th class="n">Total sales</th><th class="n">Foodpanda</th><th class="n">GCash</th></tr></thead>
+    <div class="tablewrap"><table class="orders shiftlist"><thead><tr><th>Opened</th><th>Closed</th><th class="n">Sales</th><th class="n">Pay out</th><th class="n">Total sales</th><th class="n">Foodpanda</th><th class="n">GCash</th><th class="n">Cash <small class="muted">(less pay out)</small></th></tr></thead>
     <tbody>${rows.map(({x,v})=>`<tr class="row" data-shopen="${esc(x.id)}"><td>${t(x.openedAt)}</td><td>${x.closedAt?t(x.closedAt):`<span class="pill go">Open now</span>`}</td>
-      <td class="n">${c(v.sales)}</td><td class="n">${minus(v.out)}</td><td class="n"><b>${c(v.sales==null?null:v.sales-v.out)}</b></td><td class="n">${c(m(x)?.platform)}</td><td class="n">${c(m(x)?.gcash)}</td></tr>
-      ${shiftOpen===x.id?`<tr class="detail"><td colspan="7">${detail(x)}</td></tr>`:""}`).join("")||none(7)}</tbody>
+      <td class="n">${c(v.sales)}</td><td class="n">${minus(v.out)}</td><td class="n"><b>${c(v.sales==null?null:v.sales-v.out)}</b></td><td class="n">${c(m(x)?.platform)}</td><td class="n">${c(m(x)?.gcash)}</td><td class="n">${c(cash(x,v))}</td></tr>
+      ${shiftOpen===x.id?`<tr class="detail"><td colspan="8">${detail(x)}</td></tr>`:""}`).join("")||none(8)}</tbody>
     ${rows.length?`<tfoot><tr style="font-weight:800;border-top:2px solid var(--line)"><td colspan="2">Total (${plural(rows.length,"shift")})</td>
       <td class="n">${peso(all(r=>r.v.sales))}</td><td class="n">${minus(all(r=>r.v.out))}</td><td class="n" style="color:var(--brand-deep)">${signed(all(r=>r.v.sales==null?0:r.v.sales-r.v.out))}</td>
-      <td class="n">${peso(all(r=>m(r.x)?.platform))}</td><td class="n">${peso(all(r=>m(r.x)?.gcash))}</td></tr></tfoot>`:""}</table></div></div>`;
+      <td class="n">${peso(all(r=>m(r.x)?.platform))}</td><td class="n">${peso(all(r=>m(r.x)?.gcash))}</td><td class="n">${signed(all(r=>cash(r.x,r.v)))}</td></tr></tfoot>`:""}</table></div></div>`;
   }
   return `<div class="card" style="margin-top:12px">
     <div class="toolbar" style="justify-content:space-between"><h2 style="color:var(--brand-deep)">Shifts <small class="muted" style="font-weight:600">(since Dec 16, 2026)</small></h2>
