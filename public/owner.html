@@ -2280,7 +2280,7 @@ function shiftMoney(x){
   const save=Math.round(Math.max(0,sales-fixed-out)*SAVE_PCT/100); // 25% of what's left after the fixed expenses and pay out
   return {sales,fixed,save,out,final:sales-fixed-out-save};
 }
-const minus=n=>n?"− "+peso(n):peso(0), signed=n=>n<0?"− "+peso(-n):peso(n);
+const minus=n=>peso(n||0), signed=n=>n<0?"− "+peso(-n):peso(n);
 // ---------- Shifts report (print or save as PDF) ----------
 // Every shift in the list, oldest first: how its sales were paid, pay out, over / short, final sales and
 // the 50% saved (the savings entry when there is one), with the totals and how each number is worked out.
