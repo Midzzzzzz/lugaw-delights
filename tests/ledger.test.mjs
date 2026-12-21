@@ -35,6 +35,7 @@ await t("saving can't have paidFrom", () => assertFails(setDoc(doc(o, "ledger/f7
 // Accounts → Savings: an expense says which fund it's taken from
 await t("expense from the fixed expenses fund", () => assertSucceeds(setDoc(doc(o, "ledger/g1"), entry({ type: "expense", amount: 3780, category: "Rent", note: "Rent", fund: "bills" }))));
 await t("expense from the 25% savings", () => assertSucceeds(setDoc(doc(o, "ledger/g2"), entry({ type: "expense", amount: 500, category: "Equipment", note: "Fan", fund: "savings" }))));
+await t("expense from the Savings record", () => assertSucceeds(setDoc(doc(o, "ledger/g5"), entry({ type: "expense", amount: 900, category: "Other", note: "Gas tank", fund: "record" }))));
 await t("unknown fund refused", () => assertFails(setDoc(doc(o, "ledger/g3"), entry({ type: "expense", amount: 500, category: "Other", note: "x", fund: "family" }))));
 await t("saving can't have a fund", () => assertFails(setDoc(doc(o, "ledger/g4"), entry({ fund: "bills" }))));
 await t("owner corrects where the savings are", () => assertSucceeds(setDoc(doc(o, "savingsSplit/offset"), { platform: -500, gcash: 200, cash: 300, at: serverTimestamp(), by: "owner" })));
