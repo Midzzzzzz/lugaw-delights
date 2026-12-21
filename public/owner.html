@@ -2361,13 +2361,7 @@ function renderShifts(){
       ${shiftOpen===x.id?`<tr class="detail"><td colspan="7">${detail(x)}</td></tr>`:""}`).join("")||`<tr><td colspan="7" class="muted">No shifts yet. Sellers open one on the seller dashboard.</td></tr>`}</tbody>
     ${rows.length?`<tfoot><tr style="font-weight:800;border-top:2px solid var(--line)"><td colspan="2">Total (${plural(closed,"closed shift")})</td>
       <td class="n">${peso(sum("sales"))}</td><td class="n">${minus(sum("out"))}</td><td class="n">${minus(sum("fixed"))}</td><td class="n">${minus(sum("save"))}</td>
-      <td class="n" style="color:var(--brand-deep)">${signed(sum("final"))}</td></tr></tfoot>`:""}</table></div>
-    ${closed?`<div class="totals" style="max-width:420px;margin-top:14px"><b style="display:block;margin-bottom:4px">Overall total <small class="muted">(${plural(closed,"closed shift")})</small></b>
-      <div><span>Sales</span><span>${peso(sum("sales"))}</span></div>
-      <div><span>Pay out</span><span>${minus(sum("out"))}</span></div>
-      <div><span>Fixed expenses</span><span>${minus(sum("fixed"))}</span></div>
-      <div><span>${SAVE_PCT}% savings</span><span>${minus(sum("save"))}</span></div>
-      <div class="grand"><span>Market fund <small class="muted">(for the stocks)</small></span><span>${signed(sum("final"))}</span></div></div>`:""}</div>`;
+      <td class="n" style="color:var(--brand-deep)">${signed(sum("final"))}</td></tr></tfoot>`:""}</table></div></div>`;
 }
 // ---------- Accounts → Fund ----------
 // Two funds filled by every closed shift (see shiftMoney): its fixed expenses and its 25% savings.
