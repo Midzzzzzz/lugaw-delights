@@ -2443,8 +2443,8 @@ function renderSavRec(){
   const t=v=>v?.toDate?.()?.toLocaleString("en-PH",{month:"short",day:"numeric",hour:"numeric",minute:"2-digit"})||"";
   const rows=allShifts.filter(x=>x.closedAt).map(halves);
   const sum=k=>rows.reduce((a,r)=>a+(r[k]||0),0), c=n=>n==null?"—":n<0?"− "+peso(-n):peso(n);
-  // expenses taken from these savings (fund "record"); they're not in the Fund tab
-  const exps=ledger.filter(e=>e.type==="expense"&&e.fund==="record"), spentAll=exps.reduce((a,e)=>a+e.amount,0), saved=sum("save"), net=saved-spentAll;
+  // every expense recorded: added here (fund "record"), in the Fund tab and staff pay (Attendance)
+  const exps=ledger.filter(e=>e.type==="expense"), spentAll=exps.reduce((a,e)=>a+e.amount,0), saved=sum("save"), net=saved-spentAll;
   const day=d=>new Date(d+"T00:00").toLocaleDateString("en-PH",{month:"short",day:"numeric"});
   $("#view").innerHTML=`<div class="stats" style="margin-top:12px">
     <div class="stat"><b>${peso(saved)}</b><span>Total savings</span></div>
@@ -2452,7 +2452,7 @@ function renderSavRec(){
     <div class="stat" style="border:2px solid var(--brand)"><b>${net<0?"− "+peso(-net):peso(net)}</b><span>Savings − expenses</span></div>
   </div>
   <form class="card" id="srExp" novalidate style="margin-top:12px;display:grid;gap:10px;max-width:620px">
-    <h2 style="color:var(--brand-deep);font-size:1.2rem">Add expense <small class="muted" style="font-weight:600">(from the savings)</small></h2>
+    <h2 style="color:var(--brand-deep);font-size:1.2rem">Expenses <small class="muted" style="font-weight:600">(all recorded: here, in Fund and staff pay)</small></h2>
     <div class="btnrow" style="align-items:end">
       <label class="f">Date<input type="date" id="sr-date" value="${todayStr()}" max="${todayStr()}" style="width:auto"></label>
       <label class="f">Category<select id="sr-cat" style="width:auto">${EXPENSE_TYPES.map(c=>`<option>${c}</option>`).join("")}</select></label>
@@ -2462,7 +2462,7 @@ function renderSavRec(){
       <button class="btn" type="submit">Add expense</button></div>
     ${srMsg?`<p class="err" style="margin:0">${esc(srMsg)}</p>`:""}
     ${exps.length?`<div class="tablewrap"><table class="orders"><thead><tr><th>Expense</th><th class="n">Amount</th><th></th></tr></thead><tbody>
-      ${exps.map(e=>`<tr><td>${esc(e.category||"Expense")}${e.note?" · "+esc(e.note):""}<div class="muted" style="font-size:.8rem">${esc(day(e.date))}</div></td><td class="n">${peso(e.amount)}</td>
+      ${exps.map(e=>`<tr><td>${esc(e.category||"Expense")}${e.note?" · "+esc(e.note):""}<div class="muted" style="font-size:.8rem">${esc(day(e.date))}${e.fund==="record"?"":e.fund==="savings"?" · Fund: 25% savings":" · Fund: fixed expenses"}</div></td><td class="n">${peso(e.amount)}</td>
         <td><button class="btn ghost small" data-ledger-del="${esc(e.id)}">Delete</button></td></tr>`).join("")}</tbody>
       <tfoot><tr style="font-weight:800;border-top:2px solid var(--line)"><td>Total expenses</td><td class="n">${peso(spentAll)}</td><td></td></tr></tfoot></table></div>`:""}
   </form>
