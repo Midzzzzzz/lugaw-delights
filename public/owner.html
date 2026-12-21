@@ -2366,6 +2366,10 @@ function shiftsCard(full){
       <td class="n">${peso(all(r=>r.v.sales))}</td><td class="n">${minus(all(r=>r.v.out))}</td><td class="n" style="color:var(--brand-deep)">${signed(all(r=>r.v.sales==null?0:r.v.sales-r.v.out))}</td>
       <td class="n">${peso(all(r=>m(r.x)?.platform))}</td><td class="n">${peso(all(r=>m(r.x)?.gcash))}</td><td class="n">${signed(all(r=>cash(r.x,r.v)))}</td></tr></tfoot>`:""}</table></div></div>`;
   }
+  // the expenses taken from the two funds, among the shifts by date
+  const items=[...rows.map(r=>({at:r.x.closedAt?.toMillis?.()??Infinity,...r})),...fundRows().filter(r=>r.kind==="expense").map(ex=>({at:ex.at,ex}))].sort((a,b)=>b.at===a.at?0:b.at-a.at);
+  const exRow=ex=>`<tr><td colspan="4"><span class="pill work">Expense</span> ${esc(ex.label)} <small class="muted">· ${esc(new Date(ex.date+"T00:00").toLocaleDateString("en-PH",{month:"short",day:"numeric"}))}</small></td>
+      <td class="n">${ex.bills?minus(-ex.bills):""}</td><td class="n">${ex.savings?minus(-ex.savings):""}</td><td class="n">${delBtn(ex.id)}</td></tr>`;
   return `<div class="card" style="margin-top:12px">
     <div class="toolbar" style="justify-content:space-between"><h2 style="color:var(--brand-deep)">Shifts <small class="muted" style="font-weight:600">(since Dec 16, 2026)</small></h2>
       ${allShifts.length?`<button class="btn small" type="button" data-shprint>Print / PDF</button>`:""}</div>
@@ -2373,7 +2377,7 @@ function shiftsCard(full){
     ${fixedList().length?"":`<div class="flag">No fixed expenses set yet. <button class="btn small" type="button" data-goto="settings">Set fixed expenses</button></div>`}
     ${shiftsErr?`<div class="flag">${esc(shiftsErr)}</div>`:""}
     <div class="tablewrap"><table class="orders shiftlist"><thead><tr><th>Opened</th><th>Closed</th><th class="n">Sales</th><th class="n">Pay out</th><th class="n">Fixed expenses</th><th class="n">${SAVE_PCT}% savings</th><th class="n">Market fund</th></tr></thead>
-    <tbody>${rows.map(({x,v})=>`<tr class="row" data-shopen="${esc(x.id)}"><td>${t(x.openedAt)}</td><td>${x.closedAt?t(x.closedAt):`<span class="pill go">Open now</span>`}</td>
+    <tbody>${items.map(({x,v,ex})=>ex?exRow(ex):`<tr class="row" data-shopen="${esc(x.id)}"><td>${t(x.openedAt)}</td><td>${x.closedAt?t(x.closedAt):`<span class="pill go">Open now</span>`}</td>
       <td class="n">${v.sales==null?"—":peso(v.sales)}</td><td class="n">${minus(v.out)}</td><td class="n">${v.fixed==null?"—":minus(v.fixed)}</td><td class="n">${v.save==null?"—":minus(v.save)}</td>
       <td class="n"><b>${v.final==null?"—":signed(v.final)}</b></td></tr>
       ${shiftOpen===x.id?`<tr class="detail"><td colspan="7">${detail(x)}</td></tr>`:""}`).join("")||`<tr><td colspan="7" class="muted">No shifts yet. Sellers open one on the seller dashboard.</td></tr>`}</tbody>
@@ -2384,7 +2388,7 @@ function shiftsCard(full){
 // ---------- Accounts → Fund ----------
 // Two funds filled by every closed shift (see shiftMoney): its fixed expenses and its 25% savings.
 // Expenses are taken from the fund picked (older expenses, from before the funds, count as fixed expenses).
-let fundMonth="all", fundMsg="";
+let fundMsg="";
 const fundOf=e=>e.fund==="savings"?"savings":"bills";
 function fundRows(){
   const t=v=>v?.toDate?.()?.toLocaleString("en-PH",{month:"short",day:"numeric",hour:"numeric",minute:"2-digit"})||"";
@@ -2398,10 +2402,6 @@ function renderFunds(){
   watchShiftOrders();
   const rows=fundRows(), sum=(k,l=rows)=>l.reduce((a,r)=>a+(r[k]||0),0);
   const inSum=(k,sign)=>rows.reduce((a,r)=>a+((r[k]||0)*sign>0?r[k]:0),0);
-  const months=[...new Set(rows.map(r=>r.date.slice(0,7)))].sort().reverse();
-  const mName=m=>new Date(m+"-01T00:00").toLocaleDateString("en-PH",{month:"long",year:"numeric"});
-  const shown=fundMonth==="all"?rows:rows.filter(r=>r.date.startsWith(fundMonth));
-  const amt=n=>n==null||n===0?`<span class="muted">—</span>`:n>0?`<span style="color:var(--ok)">+ ${peso(n)}</span>`:`<span style="color:var(--brand-deep)">− ${peso(-n)}</span>`;
   const bal=n=>n<0?"− "+peso(-n):peso(n);
   $("#view").innerHTML=`${ledgerErr?`<div class="flag" style="margin-top:12px">${esc(ledgerErr)}</div>`:""}
   <div class="stat" style="margin-top:12px;border:2px solid var(--brand)"><b style="font-size:1.8rem">${bal(sum("bills")+sum("savings"))}</b><span>Money left <small class="muted">(fixed expenses + ${SAVE_PCT}% savings, after the expenses)</small></span></div>
@@ -2421,20 +2421,8 @@ function renderFunds(){
       <button class="btn" type="submit">Add</button></div>
     ${fundMsg?`<p class="err" style="margin:0">${esc(fundMsg)}</p>`:""}
   </form>
-  ${shiftsCard(true)}
-  <div class="card" style="margin-top:12px">
-    <div class="toolbar" style="justify-content:space-between"><h2 style="color:var(--brand-deep);font-size:1.2rem">Record <small class="muted" style="font-weight:600">(since Dec 16, 2026)</small></h2>
-      <select id="fund-month" aria-label="Month" style="width:auto"><option value="all">All</option>${months.map(m=>`<option value="${m}"${m===fundMonth?" selected":""}>${mName(m)}</option>`).join("")}</select></div>
-    <div class="tablewrap"><table class="orders"><thead><tr><th>Details</th><th class="n">Fixed expenses</th><th class="n">${SAVE_PCT}% savings</th><th></th></tr></thead>
-    <tbody>${shown.map(r=>`<tr>
-      <td>${r.kind==="expense"?`<span class="pill work">Expense</span> `:""}${esc(r.label)}${r.kind==="expense"?` <small class="muted">· ${esc(new Date(r.date+"T00:00").toLocaleDateString("en-PH",{month:"short",day:"numeric"}))}${r.old?" (older entry)":""}</small>`:""}</td>
-      <td class="n">${amt(r.bills)}</td><td class="n">${amt(r.savings)}</td>
-      <td>${r.kind==="expense"?delBtn(r.id):""}</td></tr>`).join("")
-      ||`<tr><td colspan="4" class="muted">Nothing yet. Every closed shift adds its fixed expenses and savings here.</td></tr>`}</tbody>
-    ${shown.length?`<tfoot><tr style="font-weight:800;border-top:2px solid var(--line)"><td>${fundMonth==="all"?"Balance":esc(mName(fundMonth))+" (net)"}</td>
-      <td class="n">${bal(sum("bills",shown))}</td><td class="n">${bal(sum("savings",shown))}</td><td></td></tr></tfoot>`:""}</table></div></div>`;
+  ${shiftsCard(true)}`;
 }
-$("#view").addEventListener("change",e=>{ if(e.target.id==="fund-month"){ fundMonth=e.target.value; render(true); } });
 $("#view").addEventListener("submit",async e=>{
   if(e.target.id!=="fundExp") return; e.preventDefault();
   const amount=Math.floor(Number($("#fx-amt").value)), date=$("#fx-date").value, note=$("#fx-note").value.trim(), fund=$("#fx-fund").value;
