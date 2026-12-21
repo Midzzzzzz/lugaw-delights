@@ -156,6 +156,10 @@ async function tapDelete(id,done){
   try{ await deleteDoc(doc(db,"ledger",id)); ledger=ledger.filter(e=>e.id!==id); done?.(); }catch(x){ alert("Couldn't delete: "+friendlyError(x)); }
   render(true);
 }
+// The Accounts tab (Shifts, Fund, Savings record) starts on Dec 16, 2026: the shifts opened from then
+// on and the expenses dated from then on
+const SAVREC_FROM="2026-12-16";
+const sinceStart=x=>(x.openedAt?.toMillis?.()??0)>=new Date(SAVREC_FROM+"T00:00").getTime();
 const ACCOUNTS=[["shifts","Shifts"],["savings","Fund"],["savrec","Savings record"]]; // the Accounts tab and its sub-tabs
 let accTab="shifts";
 setupAlerts();
@@ -2278,7 +2282,7 @@ const minus=n=>n?"− "+peso(n):peso(0), signed=n=>n<0?"− "+peso(-n):peso(n);
 // Every shift in the list, oldest first: how its sales were paid, pay out, over / short, final sales and
 // the 50% saved (the savings entry when there is one), with the totals and how each number is worked out.
 function shiftsReportHTML(){
-  const list=allShifts.map(x=>({...x,summary:liveSummary(x),overview:shiftOverview(x)})).reverse();
+  const list=allShifts.filter(sinceStart).map(x=>({...x,summary:liveSummary(x),overview:shiftOverview(x)})).reverse();
   const t=v=>v?.toDate?.()?.toLocaleString("en-PH",{month:"short",day:"numeric",hour:"numeric",minute:"2-digit"})||"";
   const rows=list.map(x=>({x,v:shiftMoney(x)}));
   const sum=k=>rows.reduce((a,r)=>a+(r.v.final==null?0:r.v[k]||0),0); // closed shifts only
@@ -2315,7 +2319,7 @@ $("#view").addEventListener("click",e=>{ if(!e.target.closest("[data-shprint]") 
 });
 function renderShifts(){
   watchShiftOrders();
-  const shown=allShifts.map(x=>({...x,saved:x.summary,summary:liveSummary(x),overview:shiftOverview(x)}));
+  const shown=allShifts.filter(sinceStart).map(x=>({...x,saved:x.summary,summary:liveSummary(x),overview:shiftOverview(x)}));
   const t=v=>v?.toDate?.()?.toLocaleString("en-PH",{month:"short",day:"numeric",hour:"numeric",minute:"2-digit"})||"—";
   const diffCell=x=>{ const s=x.summary; if(x.past) return `<span class="pill">From orders</span>`; if(!s||s.counted==null) return `<span class="muted">—</span>`; const d=s.counted-s.expected;
     return d===0?`<span class="pill go">Exact</span>`:d>0?`<span class="pill work">Over ${peso(d)}</span>`:`<span class="pill new">Short ${peso(-d)}</span>`; };
@@ -2345,7 +2349,7 @@ function renderShifts(){
       <div class="btnrow" style="margin-top:8px"><button class="btn small" data-shorders="${esc(x.id)}">See this shift's orders</button><button class="btn ghost small" data-shdel="${esc(x.id)}">Delete shift</button></div>`; };
   const rows=shown.map(x=>({x,v:shiftMoney(x)})), sum=k=>rows.reduce((a,r)=>a+(r.v.final==null?0:r.v[k]||0),0), closed=rows.filter(r=>r.v.final!=null).length;
   $("#view").innerHTML=`<div class="card" style="margin-top:12px">
-    <div class="toolbar" style="justify-content:space-between"><h2 style="color:var(--brand-deep)">Shifts</h2>
+    <div class="toolbar" style="justify-content:space-between"><h2 style="color:var(--brand-deep)">Shifts <small class="muted" style="font-weight:600">(since Dec 16, 2026)</small></h2>
       ${allShifts.length?`<button class="btn small" type="button" data-shprint>Print / PDF</button>`:""}</div>
     <p class="muted" style="font-size:.85rem;margin:4px 0 8px">Sales (cash + GCash + Foodpanda) − pay out − fixed expenses − ${SAVE_PCT}% savings (of the sales after pay out and fixed expenses) = Final sales, for the stocks. Worked out when each shift is closed. Tap a shift for its details.</p>
     ${fixedList().length?"":`<div class="flag">No fixed expenses set yet. <button class="btn small" type="button" data-goto="settings">Set fixed expenses</button></div>`}
@@ -2372,9 +2376,9 @@ let fundMonth="all", fundMsg="";
 const fundOf=e=>e.fund==="savings"?"savings":"bills";
 function fundRows(){
   const t=v=>v?.toDate?.()?.toLocaleString("en-PH",{month:"short",day:"numeric",hour:"numeric",minute:"2-digit"})||"";
-  const shifts=allShifts.filter(x=>x.closedAt).map(x=>{ const v=shiftMoney({...x,summary:liveSummary(x),overview:shiftOverview(x)});
+  const shifts=allShifts.filter(x=>x.closedAt&&sinceStart(x)).map(x=>{ const v=shiftMoney({...x,summary:liveSummary(x),overview:shiftOverview(x)});
     return v.final==null?null:{kind:"shift",at:x.closedAt.toMillis(),date:ymd(businessDate(x.closedAt.toDate())),label:`Shift ${t(x.openedAt)} – ${t(x.closedAt)}`,bills:v.fixed,savings:v.save}; }).filter(Boolean);
-  const spent=ledger.filter(e=>e.type==="expense"&&e.fund!=="record").map(e=>({kind:"expense",id:e.id,at:new Date(e.date+"T12:00").getTime()+(e.createdAt?.toMillis?.()||0)%43200000,date:e.date,
+  const spent=ledger.filter(e=>e.type==="expense"&&e.fund!=="record"&&e.date>=SAVREC_FROM).map(e=>({kind:"expense",id:e.id,at:new Date(e.date+"T12:00").getTime()+(e.createdAt?.toMillis?.()||0)%43200000,date:e.date,
     label:`${e.category||"Expense"}${e.note?" · "+e.note:""}`,old:!e.fund,[fundOf(e)]:-e.amount}));
   return [...shifts,...spent].sort((a,b)=>b.at-a.at);
 }
@@ -2398,7 +2402,7 @@ function renderFunds(){
     <div class="btnrow" style="align-items:end">
       <label class="f">Take from<select id="fx-fund" style="width:auto"><option value="bills">Fixed expenses</option><option value="savings">${SAVE_PCT}% savings</option></select></label>
       <label class="f">Category<select id="fx-cat" style="width:auto">${EXPENSE_TYPES.map(c=>`<option>${c}</option>`).join("")}</select></label>
-      <label class="f">Date<input type="date" id="fx-date" value="${todayStr()}" max="${todayStr()}" style="width:auto"></label></div>
+      <label class="f">Date<input type="date" id="fx-date" value="${todayStr()}" min="${SAVREC_FROM}" max="${todayStr()}" style="width:auto"></label></div>
     <div class="btnrow" style="align-items:end">
       <label class="f">Amount (₱)<input id="fx-amt" type="number" inputmode="numeric" min="1" step="1" placeholder="e.g. 3780" style="width:130px"></label>
       <label class="f" style="flex:1;min-width:180px">What was it for?<input id="fx-note" maxlength="120" placeholder="e.g. Rent for this week"></label>
@@ -2406,7 +2410,7 @@ function renderFunds(){
     ${fundMsg?`<p class="err" style="margin:0">${esc(fundMsg)}</p>`:""}
   </form>
   <div class="card" style="margin-top:12px">
-    <div class="toolbar" style="justify-content:space-between"><h2 style="color:var(--brand-deep);font-size:1.2rem">Record</h2>
+    <div class="toolbar" style="justify-content:space-between"><h2 style="color:var(--brand-deep);font-size:1.2rem">Record <small class="muted" style="font-weight:600">(since Dec 16, 2026)</small></h2>
       <select id="fund-month" aria-label="Month" style="width:auto"><option value="all">All</option>${months.map(m=>`<option value="${m}"${m===fundMonth?" selected":""}>${mName(m)}</option>`).join("")}</select></div>
     <div class="tablewrap"><table class="orders"><thead><tr><th>Details</th><th class="n">Fixed expenses</th><th class="n">${SAVE_PCT}% savings</th><th></th></tr></thead>
     <tbody>${shown.map(r=>`<tr>
@@ -2424,6 +2428,7 @@ $("#view").addEventListener("submit",async e=>{
   fundMsg="";
   if(!Number.isFinite(amount)||amount<1) fundMsg="Type an amount of ₱1 or more.";
   else if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||date>todayStr()) fundMsg="Choose a date (not in the future).";
+  else if(date<SAVREC_FROM) fundMsg="The record starts on Dec 16, 2026: choose a date from then on.";
   else if(!note) fundMsg="Say what the expense was for.";
   if(fundMsg) return render(true);
   const btn=e.target.querySelector("button[type=submit]"); btn.disabled=true;
@@ -2445,13 +2450,10 @@ function halves(x){
   const lo=leftOf(x.id), lc=lo?.from?.cash||0, lg=lo?.from?.gcash||0; // what was left from the market goes to the savings
   return {x,total,out,half,market:half-out,save:save+(lo?lo.amount:0),plat,gcash:gcash+lg,cash:cash+lc,left:lo?lo.amount:0};
 }
-// The Savings record starts on Dec 16, 2026: the shifts opened from then on and the expenses dated from then on
-const SAVREC_FROM="2026-12-16";
 function renderSavRec(){
   watchShiftOrders();
   const t=v=>v?.toDate?.()?.toLocaleString("en-PH",{month:"short",day:"numeric",hour:"numeric",minute:"2-digit"})||"";
-  const from=new Date(SAVREC_FROM+"T00:00").getTime();
-  const rows=allShifts.filter(x=>x.closedAt&&(x.openedAt?.toMillis?.()??0)>=from).map(halves);
+  const rows=allShifts.filter(x=>x.closedAt&&sinceStart(x)).map(halves);
   const sum=k=>rows.reduce((a,r)=>a+(r[k]||0),0), c=n=>n==null?"—":n<0?"− "+peso(-n):peso(n);
   // every expense recorded: added here (fund "record"), in the Fund tab and staff pay (Attendance)
   const exps=ledger.filter(e=>e.type==="expense"&&e.date>=SAVREC_FROM), spentAll=exps.reduce((a,e)=>a+e.amount,0), saved=sum("save"), net=saved-spentAll;
