@@ -242,7 +242,7 @@ function start(){
     const want=range==="shift"?(shiftNowOpen()?.id||null):"days:"+shiftsInView().map(y=>y.id).join(",");
     if(want!==watchingShift){ renderRanges(); watchOrders(); }
     render();
-  }, e=>{ shiftsErr="Couldn't load shifts: "+friendlyError(e)+""; if(tab==="shifts") render(); }));
+  }, e=>{ shiftsErr="Couldn't load shifts: "+friendlyError(e)+""; if(tab==="shifts"||tab==="savings") render(); }));
   // The owner's menu (settings/menu) and inventory counts
   // Saved menu changes (recipes, prices) count right away, without a refresh
   // Alert for every order placed from now on (whatever date range is on screen)
@@ -2310,14 +2310,17 @@ function shiftsReportHTML(){
     <div class="noprint"><button onclick="print()">Print / Save as PDF</button> <button onclick="close()">Close</button></div>
     <script>addEventListener("load",()=>setTimeout(print,400))<\/script></body></html>`;
 }
-$("#view").addEventListener("click",e=>{ if(!e.target.closest("[data-shprint]") || tab!=="shifts") return;
+$("#view").addEventListener("click",e=>{ if(!e.target.closest("[data-shprint]")) return;
   const html=shiftsReportHTML(), name="Money report "+todayStr();
   const p=window.Capacitor?.Plugins?.Printer?.printHtml?.({name,html:html.split("<script>")[0]+"</body></html>"});
   if(p){ p.catch(()=>{}); return; }
   const w=window.open("","_blank"); if(!w){ alert("Allow pop-ups to print the report."); return; }
   w.document.open(); w.document.write(html); w.document.close();
 });
-function renderShifts(){
+// Shifts: just the sales, the pay out and what's in Foodpanda and GCash. Fund: the whole computation
+// (full), with Print / PDF. A tap on a shift shows its details in both.
+function renderShifts(){ $("#view").innerHTML=shiftsCard(false); }
+function shiftsCard(full){
   watchShiftOrders();
   const shown=allShifts.filter(sinceStart).map(x=>({...x,saved:x.summary,summary:liveSummary(x),overview:shiftOverview(x)}));
   const t=v=>v?.toDate?.()?.toLocaleString("en-PH",{month:"short",day:"numeric",hour:"numeric",minute:"2-digit"})||"—";
@@ -2348,7 +2351,22 @@ function renderShifts(){
       ${(x.moves||[]).length?`<b style="display:block;margin-top:10px">Pay in / pay out</b><ul class="lines">${x.moves.map(m=>`<li><span class="q">${m.type==="in"?"In":"Out"}</span><span>${esc(m.note)} · ${esc(m.byName)} · ${new Date(m.at).toLocaleTimeString("en-PH",{hour:"numeric",minute:"2-digit"})}</span><span class="amt">${peso(m.amount)}</span></li>`).join("")}</ul>`:""}
       <div class="btnrow" style="margin-top:8px"><button class="btn small" data-shorders="${esc(x.id)}">See this shift's orders</button><button class="btn ghost small" data-shdel="${esc(x.id)}">Delete shift</button></div>`; };
   const rows=shown.map(x=>({x,v:shiftMoney(x)})), sum=k=>rows.reduce((a,r)=>a+(r.v.final==null?0:r.v[k]||0),0), closed=rows.filter(r=>r.v.final!=null).length;
-  $("#view").innerHTML=`<div class="card" style="margin-top:12px">
+  const none=n=>`<tr><td colspan="${n}" class="muted">No shifts yet. Sellers open one on the seller dashboard.</td></tr>`;
+  if(!full){
+    const m=x=>x.overview?.money, all=k=>rows.reduce((a,r)=>a+(k(r)||0),0), c=n=>n==null?"—":signed(n);
+    return `<div class="card" style="margin-top:12px">
+    <h2 style="color:var(--brand-deep)">Shifts <small class="muted" style="font-weight:600">(since Dec 16, 2026)</small></h2>
+    <p class="muted" style="font-size:.85rem;margin:4px 0 8px">Sales − pay out = Total sales. Tap a shift for its details.</p>
+    ${shiftsErr?`<div class="flag">${esc(shiftsErr)}</div>`:""}
+    <div class="tablewrap"><table class="orders shiftlist"><thead><tr><th>Opened</th><th>Closed</th><th class="n">Sales</th><th class="n">Pay out</th><th class="n">Total sales</th><th class="n">Foodpanda</th><th class="n">GCash</th></tr></thead>
+    <tbody>${rows.map(({x,v})=>`<tr class="row" data-shopen="${esc(x.id)}"><td>${t(x.openedAt)}</td><td>${x.closedAt?t(x.closedAt):`<span class="pill go">Open now</span>`}</td>
+      <td class="n">${c(v.sales)}</td><td class="n">${minus(v.out)}</td><td class="n"><b>${c(v.sales==null?null:v.sales-v.out)}</b></td><td class="n">${c(m(x)?.platform)}</td><td class="n">${c(m(x)?.gcash)}</td></tr>
+      ${shiftOpen===x.id?`<tr class="detail"><td colspan="7">${detail(x)}</td></tr>`:""}`).join("")||none(7)}</tbody>
+    ${rows.length?`<tfoot><tr style="font-weight:800;border-top:2px solid var(--line)"><td colspan="2">Total (${plural(rows.length,"shift")})</td>
+      <td class="n">${peso(all(r=>r.v.sales))}</td><td class="n">${minus(all(r=>r.v.out))}</td><td class="n" style="color:var(--brand-deep)">${signed(all(r=>r.v.sales==null?0:r.v.sales-r.v.out))}</td>
+      <td class="n">${peso(all(r=>m(r.x)?.platform))}</td><td class="n">${peso(all(r=>m(r.x)?.gcash))}</td></tr></tfoot>`:""}</table></div></div>`;
+  }
+  return `<div class="card" style="margin-top:12px">
     <div class="toolbar" style="justify-content:space-between"><h2 style="color:var(--brand-deep)">Shifts <small class="muted" style="font-weight:600">(since Dec 16, 2026)</small></h2>
       ${allShifts.length?`<button class="btn small" type="button" data-shprint>Print / PDF</button>`:""}</div>
     <p class="muted" style="font-size:.85rem;margin:4px 0 8px">Sales (cash + GCash + Foodpanda) − pay out − fixed expenses − ${SAVE_PCT}% savings (of the sales after pay out and fixed expenses) = Market fund, for the stocks. Worked out when each shift is closed. Tap a shift for its details.</p>
@@ -2403,6 +2421,7 @@ function renderFunds(){
       <button class="btn" type="submit">Add</button></div>
     ${fundMsg?`<p class="err" style="margin:0">${esc(fundMsg)}</p>`:""}
   </form>
+  ${shiftsCard(true)}
   <div class="card" style="margin-top:12px">
     <div class="toolbar" style="justify-content:space-between"><h2 style="color:var(--brand-deep);font-size:1.2rem">Record <small class="muted" style="font-weight:600">(since Dec 16, 2026)</small></h2>
       <select id="fund-month" aria-label="Month" style="width:auto"><option value="all">All</option>${months.map(m=>`<option value="${m}"${m===fundMonth?" selected":""}>${mName(m)}</option>`).join("")}</select></div>
@@ -2598,7 +2617,7 @@ async function shiftOrders(x){
 }
 // Deleting a shift deletes its orders with it (they leave the sales and inventory counts too)
 $("#view").addEventListener("click",async e=>{
-  if(tab!=="shifts") return;
+  if(tab!=="shifts"&&tab!=="savings") return; // the list is in Shifts and in Fund
   const d=e.target.closest("[data-shdel]");
   if(d){ const x=allShifts.find(s=>s.id===d.dataset.shdel); if(!x) return;
     d.disabled=true;
