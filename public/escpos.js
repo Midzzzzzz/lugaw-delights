@@ -165,8 +165,22 @@ export function shiftBytes(s, shift, shop) {
   lr("EXPECTED CASH", money(s.expected));
   if (s.counted != null) { lr("COUNTED", money(s.counted)); const d = s.counted - s.expected; lr(d === 0 ? "EXACT" : d > 0 ? "OVER" : "SHORT", money(Math.abs(d))); }
   const totals = L.splice(0);
+  // As on the owner's Savings record: half of the sales (cash + GCash + Foodpanda / Grab) is saved, from
+  // Foodpanda / Grab first, then GCash, then cash; the other half is the market fund, less the pay out
+  const paid = cashIn + (s.gcashSales || 0) + (s.platformSales || 0), half = Math.round(paid / 2), save = paid - half;
+  const sPlat = Math.min(save, s.platformSales || 0), sG = Math.min(save - sPlat, s.gcashSales || 0), sCash = save - sPlat - sG;
+  const mk = half - (s.payOut || 0);
+  rule(); L.push("SAVINGS (50%)"); lr("Foodpanda", money(sPlat)); lr("GCash", money(sG)); lr("Cash", money(sCash));
+  const savings = L.splice(0);
+  lr("TOTAL SAVINGS", money(save));
+  const savTotal = L.splice(0);
+  rule(); lr("Market fund (50%)", money(half)); lr("Pay out", "-" + money(s.payOut || 0));
+  const market = L.splice(0);
+  lr("TOTAL MARKET FUND", (mk < 0 ? "-" : "") + money(Math.abs(mk)));
+  const mkTotal = L.splice(0);
   const nl = a => a.map(x => x + "\n");
   return bytes(CMD.init, CMD.center, CMD.boldOn, nl(wrap(shop.name)), "SHIFT REPORT\n", CMD.boldOff, CMD.left,
     nl(sales), CMD.boldOn, nl(salesTotal), CMD.boldOff, nl(drawer), CMD.boldOn, nl(earned), CMD.boldOff, nl(extra),
-    CMD.boldOn, nl(totals), CMD.boldOff, CMD.feed(4));
+    CMD.boldOn, nl(totals), CMD.boldOff, nl(savings), CMD.boldOn, nl(savTotal), CMD.boldOff,
+    nl(market), CMD.boldOn, nl(mkTotal), CMD.boldOff, CMD.feed(4));
 }
