@@ -35,6 +35,9 @@
 .chip{border:2px solid var(--line);background:var(--surface);color:var(--fg);font-weight:700;border-radius:99px;padding:5px 12px;cursor:pointer;font-size:.88rem}
 .chip.on{border-color:var(--brand);background:var(--brand);color:var(--on-brand)}
 .subtabs{padding:10px 0 2px}
+.fundbar{display:flex;flex-wrap:wrap;gap:6px 18px;align-items:center;padding:8px 12px}
+.fundbar>div{display:grid;line-height:1.25}.fundbar b{font-size:1.05rem;color:var(--brand-deep)}
+.fundbar span{font-size:.8rem;font-weight:700}.fundbar small{font-size:.72rem;color:var(--muted)}.fundbar .btn{margin-left:auto}
 .custom{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
 .custom input{width:auto;padding:5px 8px;font-size:.88rem}
 .panels{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:12px;margin-top:12px}
@@ -2388,7 +2391,8 @@ function shiftsCard(full){
 // ---------- Accounts → Fund ----------
 // Two funds filled by every closed shift (see shiftMoney): its fixed expenses and its 25% savings.
 // Expenses are taken from the fund picked (older expenses, from before the funds, count as fixed expenses).
-let fundMsg="";
+let fundMsg="", fundOpen=false; // fundOpen: the Add expense form is showing
+$("#view").addEventListener("click",e=>{ if(e.target.closest("[data-fund-add]")){ fundOpen=!fundOpen; fundMsg=""; render(true); } });
 const fundOf=e=>e.fund==="savings"?"savings":"bills";
 function fundRows(){
   const t=v=>v?.toDate?.()?.toLocaleString("en-PH",{month:"short",day:"numeric",hour:"numeric",minute:"2-digit"})||"";
@@ -2404,12 +2408,13 @@ function renderFunds(){
   const inSum=(k,sign)=>rows.reduce((a,r)=>a+((r[k]||0)*sign>0?r[k]:0),0);
   const bal=n=>n<0?"− "+peso(-n):peso(n);
   $("#view").innerHTML=`${ledgerErr?`<div class="flag" style="margin-top:12px">${esc(ledgerErr)}</div>`:""}
-  <div class="stat" style="margin-top:12px;border:2px solid var(--brand)"><b style="font-size:1.8rem">${bal(sum("bills")+sum("savings"))}</b><span>Money left <small class="muted">(fixed expenses + ${SAVE_PCT}% savings, after the expenses)</small></span></div>
-  <div class="stats" style="margin-top:8px">
-    <div class="stat"><b>${bal(sum("bills"))}</b><span>Fixed expenses</span><small class="muted">set aside ${peso(inSum("bills",1))} · spent ${peso(-inSum("bills",-1))}</small></div>
-    <div class="stat"><b>${bal(sum("savings"))}</b><span>${SAVE_PCT}% savings</span><small class="muted">set aside ${peso(inSum("savings",1))} · spent ${peso(-inSum("savings",-1))}</small></div>
+  <div class="card fundbar" style="margin-top:12px">
+    <div><b>${bal(sum("bills")+sum("savings"))}</b><span>Money left</span></div>
+    <div><b>${bal(sum("bills"))}</b><span>Fixed expenses</span><small>set aside ${peso(inSum("bills",1))} · spent ${peso(-inSum("bills",-1))}</small></div>
+    <div><b>${bal(sum("savings"))}</b><span>${SAVE_PCT}% savings</span><small>set aside ${peso(inSum("savings",1))} · spent ${peso(-inSum("savings",-1))}</small></div>
+    <button class="btn small${fundOpen?" ghost":""}" type="button" data-fund-add aria-expanded="${fundOpen}">${fundOpen?"Close":"+ Add expense"}</button>
   </div>
-  <form class="card" id="fundExp" novalidate style="margin-top:12px;display:grid;gap:10px;max-width:620px">
+  ${fundOpen?`<form class="card" id="fundExp" novalidate style="margin-top:8px;display:grid;gap:10px;max-width:620px">
     <h2 style="color:var(--brand-deep);font-size:1.2rem">Add expense</h2>
     <div class="btnrow" style="align-items:end">
       <label class="f">Take from<select id="fx-fund" style="width:auto"><option value="bills">Fixed expenses</option><option value="savings">${SAVE_PCT}% savings</option></select></label>
@@ -2420,7 +2425,7 @@ function renderFunds(){
       <label class="f" style="flex:1;min-width:180px">What was it for?<input id="fx-note" maxlength="120" placeholder="e.g. Rent for this week"></label>
       <button class="btn" type="submit">Add</button></div>
     ${fundMsg?`<p class="err" style="margin:0">${esc(fundMsg)}</p>`:""}
-  </form>
+  </form>`:""}
   ${shiftsCard(true)}`;
 }
 $("#view").addEventListener("submit",async e=>{
@@ -2434,7 +2439,7 @@ $("#view").addEventListener("submit",async e=>{
   if(fundMsg) return render(true);
   const btn=e.target.querySelector("button[type=submit]"); btn.disabled=true;
   try{ await addDoc(collection(db,"ledger"),{type:"expense",amount,date,note,category:$("#fx-cat").value,fund,createdAt:serverTimestamp(),createdBy:auth.currentUser.uid});
-    document.activeElement?.blur(); render(true); }
+    fundOpen=false; document.activeElement?.blur(); render(true); }
   catch(x){ btn.disabled=false; fundMsg=friendlyError(x); render(true); }
 });
 // ---------- Accounts → Savings record ----------
