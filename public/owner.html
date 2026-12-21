@@ -2488,10 +2488,7 @@ function renderSavRec(){
         <button class="btn small" data-ml-save="${esc(r.x.id)}">Add to savings</button><button class="btn ghost small" data-ml-open="${esc(r.x.id)}">Cancel</button></div>
         ${erMsg?`<p class="err" style="margin:6px 0 0;text-align:right">${esc(erMsg)}</p>`:""}</td></tr>`:""}`).join("")
       ||`<tr><td colspan="5" class="muted">No closed shifts yet.</td></tr>`}</tbody>
-    ${rows.length?`<tfoot><tr style="font-weight:800;border-top:2px solid var(--line)"><td>Total (${plural(rows.length,"shift")})</td>
-      <td class="n">${peso(sum("plat"))}</td><td class="n">${peso(sum("gcash"))}</td><td class="n">${peso(sum("cash"))}</td><td class="n">${peso(sum("save"))}</td></tr>
-      <tr style="font-weight:700"><td>Expenses (${plural(exps.length,"expense")})</td><td colspan="3"></td><td class="n">− ${peso(spentAll)}</td></tr>
-      <tr style="font-weight:800"><td>Savings − expenses</td><td colspan="3"></td><td class="n" style="color:var(--brand-deep)">${net<0?"− "+peso(-net):peso(net)}</td></tr></tfoot>`:""}</table></div></div>`;
+</table></div></div>`;
 }
 // Savings record: what was left from a shift's market money after doing the market, added to its savings
 // (a savings entry "mkleft-<shift id>")
