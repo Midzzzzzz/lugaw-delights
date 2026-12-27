@@ -163,7 +163,7 @@ async function tapDelete(id,done){
 // on and the expenses dated from then on
 const SAVREC_FROM="2026-12-16";
 const sinceStart=x=>(x.openedAt?.toMillis?.()??0)>=new Date(SAVREC_FROM+"T00:00").getTime();
-const ACCOUNTS=[["shifts","Shifts"],["savings","Fund"],["savrec","Savings record"]]; // the Accounts tab and its sub-tabs
+const ACCOUNTS=[["shifts","Shifts"],["savings","Fund"]]; // the Accounts tab and its sub-tabs
 let accTab="shifts";
 setupAlerts();
 const show=v=>["loginForm","notAdmin","dash"].forEach(id=>$("#"+id).hidden=id!==v);
@@ -426,7 +426,6 @@ function render(force){
   else if(tab==="team") renderTeam();
   else if(tab==="reports") renderReports();
   else if(tab==="savings") renderFunds();
-  else if(tab==="savrec") renderSavRec();
   else if(tab==="attendance") renderAttendance();
   else if(tab==="analytics") renderAnalytics();
   else if(tab==="profit") renderProfit();
