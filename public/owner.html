@@ -415,7 +415,7 @@ function render(force){
       ${ln("Foodpanda / Grab",null,peso(bd.money.platform),"m-platform")}
       ${bd.money.unpaid?ln("Not paid yet",null,peso(bd.money.unpaid),"m-unpaid"):""}
       ${ln("Total",null,peso(bd.total-bd.payOut),null,"tot")}</section>`;
-  const pending=sellers.filter(s=>s.status==="pending").length+kitchen.filter(k=>k.status==="pending").length+riders.filter(r=>r.status==="pending").length;
+  const pending=sellers.filter(s=>s.status==="pending").length+riders.filter(r=>r.status==="pending").length;
   const inAcc=ACCOUNTS.some(([k])=>k===tab); if(inAcc) accTab=tab;
   $("#subtabs").hidden=!inAcc;
   $("#subtabs").innerHTML=inAcc?ACCOUNTS.map(([k,l])=>`<button class="chip${tab===k?" on":""}" data-tab="${k}">${l}</button>`).join(""):"";
@@ -1688,8 +1688,6 @@ function renderTeam(){
       ${pwMsg?`<p class="${pwOk?"":"err"}" style="margin:0">${esc(pwMsg)}</p>`:""}</form>`:""}</div>`;
   $("#view").innerHTML=`<h2 style="color:var(--brand-deep);margin:16px 0 4px">Sellers</h2>
     ${teamErr?`<div class="flag">${esc(teamErr)}</div>`:""}<div class="grid-cards">${sort(sellers).map(s=>card(s,"sellers","")).join("")||`<p class="empty">No seller applications yet.</p>`}</div>
-    <h2 style="color:var(--brand-deep);margin:20px 0 4px">Kitchen staff</h2>
-    <div class="grid-cards">${sort(kitchen).map(k=>card(k,"kitchen","")).join("")||`<p class="empty">No kitchen staff applications yet.</p>`}</div>
     <h2 style="color:var(--brand-deep);margin:20px 0 4px">Riders</h2>
     <p class="muted" style="margin:0 0 8px;font-size:.85rem">Check their license, OR/CR and clearance in person before approving.</p>
     <div class="grid-cards">${sort(riders).map(r=>card(r,"riders",`<b>Area</b><span>${esc(r.area)}</span>

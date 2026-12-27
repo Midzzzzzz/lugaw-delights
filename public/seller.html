@@ -102,7 +102,6 @@
     <div class="btnrow"><button class="btn" type="submit" id="loginBtn">Sign in</button>
       <button class="btn ghost small" type="button" id="regToggle">New seller? Register</button></div>
     <p class="muted" style="font-size:.85rem;margin:0" id="loginHint">For sellers only. The owner signs in on the owner dashboard.</p>
-    <p style="font-size:.88rem;margin:0"><a href="kitchen.html">Kitchen staff? Sign in on the kitchen page</a></p>
   </form>
 
   <div class="card narrow" id="notAdmin" hidden></div>
@@ -196,8 +195,8 @@ import { notify, setupAlerts, orderSummary, inApp, ring, stopRing } from "./comm
 import { auth, db, isConfigured, SHOP, MENU, ITEMS, applyMenu, trackerCount, belowStandard, ingredientsLeft, zeroOut, servingsLeft, soldOutFrom, shortItem, MAX_LINES, MAX_QTY, peso, esc, STATUS, ACTIVE, statusLabel, calcTotals, mergedLines, shopAmount, boxRow, orderCode, fmtTime, isToday, todayKey, mapsLink, priceCheck, itemsHTML, CANCEL_REASONS, phoneKey, telLink, loadProofs, proofsHTML, payShotButton, hasPayout, payoutText, friendlyError, setupNotice, enableSound, chime } from "./common.js";
 
 const $=s=>document.querySelector(s);
-// A device set up for the kitchen (kitchen.html remembers it) opens the kitchen page instead
-try{ if(localStorage.getItem("lugaw-device")==="kitchen") location.replace("kitchen.html"); }catch(_){}
+// The kitchen page is no longer used: a device set up for it opens the seller dashboard again
+try{ if(localStorage.getItem("lugaw-device")==="kitchen") localStorage.removeItem("lugaw-device"); }catch(_){}
 let menuOff=new Set(), outIng=new Set(), outCat=new Set(), menuOffBusy=false; // outCat: categories switched to Out // settings/menuOff: ingredients switched to Out (outIng), items switched off one by one before (menuOff)
 // sold out by hand: an ingredient it uses is switched to Out (or the item itself was switched off)
 const isOff=id=>menuOff.has(id) || outCat.has(ITEMS[id]?.cat) || Object.keys(ITEMS[id]?.recipe||{}).some(g=>outIng.has(g));
@@ -229,7 +228,7 @@ if(isConfigured) onAuthStateChanged(auth, async u=>{
     if(!(await getDoc(doc(db,"sellers",me.uid))).exists() && (await getDoc(doc(db,"kitchen",me.uid))).exists()){
       show("notAdmin");
       $("#notAdmin").innerHTML=`<h2 style="color:var(--brand)">This is a kitchen account</h2>
-        <p>Kitchen staff use the <a href="kitchen.html">kitchen page</a>. Sign out here, or open the kitchen page.</p>`;
+        <p>Kitchen accounts are no longer used: the seller marks the food served or ready. Ask the owner for a seller account, then sign out here.</p>`;
       return;
     }
   }catch(_){}
