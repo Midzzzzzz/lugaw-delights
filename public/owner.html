@@ -2357,8 +2357,7 @@ function shiftsCard(full){
   if(!full){
     const m=x=>x.overview?.money, cash=(x,v)=>m(x)?m(x).cash-v.out:null, all=k=>rows.reduce((a,r)=>a+(k(r)||0),0), c=n=>n==null?"—":signed(n);
     return `<div class="card" style="margin-top:12px">
-    <h2 style="color:var(--brand-deep)">Shifts <small class="muted" style="font-weight:600">(since Dec 16, 2026)</small></h2>
-    <p class="muted" style="font-size:.85rem;margin:4px 0 8px">Sales − pay out = Total sales = Foodpanda + GCash + cash. Tap a shift for its details.</p>
+    <h2 style="color:var(--brand-deep)">Shifts</h2>
     ${shiftsErr?`<div class="flag">${esc(shiftsErr)}</div>`:""}
     <div class="tablewrap"><table class="orders shiftlist"><thead><tr><th>Opened</th><th>Closed</th><th class="n">Sales</th><th class="n">Pay out</th><th class="n">Total sales</th><th class="n">Foodpanda</th><th class="n">GCash</th><th class="n">Cash <small class="muted">(less pay out)</small></th></tr></thead>
     <tbody>${rows.map(({x,v})=>`<tr class="row" data-shopen="${esc(x.id)}"><td>${t(x.openedAt)}</td><td>${x.closedAt?t(x.closedAt):`<span class="pill go">Open now</span>`}</td>
@@ -2373,7 +2372,7 @@ function shiftsCard(full){
   const exRow=ex=>`<tr><td colspan="4"><span class="pill work">Expense</span> ${esc(ex.label)} <small class="muted">· ${esc(new Date(ex.date+"T00:00").toLocaleDateString("en-PH",{month:"short",day:"numeric"}))}</small></td>
       <td class="n">${ex.bills?minus(-ex.bills):""}</td><td class="n">${ex.savings?minus(-ex.savings):""}</td><td class="n">${delBtn(ex.id)}</td></tr>`;
   return `<div class="card" style="margin-top:12px">
-    <div class="toolbar" style="justify-content:space-between"><h2 style="color:var(--brand-deep)">Shifts <small class="muted" style="font-weight:600">(since Dec 16, 2026)</small></h2>
+    <div class="toolbar" style="justify-content:space-between"><h2 style="color:var(--brand-deep)">Shifts</h2>
       ${allShifts.length?`<button class="btn small" type="button" data-shprint>Print / PDF</button>`:""}</div>
     <p class="muted" style="font-size:.85rem;margin:4px 0 8px">Sales (cash + GCash + Foodpanda) − pay out − fixed expenses − ${SAVE_PCT}% savings (of the sales after pay out and fixed expenses) = Market fund, for the stocks. Worked out when each shift is closed. Tap a shift for its details.</p>
     ${fixedList().length?"":`<div class="flag">No fixed expenses set yet. <button class="btn small" type="button" data-goto="settings">Set fixed expenses</button></div>`}
@@ -2480,7 +2479,7 @@ function renderSavRec(){
     ${srMsg?`<p class="err" style="margin:0">${esc(srMsg)}</p>`:""}
   </form>
   <div class="card" style="margin-top:12px">
-    <h2 style="color:var(--brand-deep)">Savings record <small class="muted" style="font-weight:600">(since Dec 16, 2026)</small></h2>
+    <h2 style="color:var(--brand-deep)">Savings record</h2>
     <p class="muted" style="font-size:.85rem;margin:4px 0 8px">${100-MARKET_PCT}% of each shift's total sales is saved: from Foodpanda first, then GCash, then cash. (The other ${MARKET_PCT}%, less the pay out, is for the market: tap + Add to save what was left after the market.)</p>
     <div class="tablewrap"><table class="orders"><thead><tr><th>Shift</th><th class="n">Foodpanda</th><th class="n">GCash</th><th class="n">Cash</th><th class="n">Total savings</th></tr></thead>
     <tbody>${[...rows.map(r=>({at:r.x.closedAt.toMillis(),r})),...exps.map(e=>({at:new Date(e.date+"T12:00").getTime()+((e.createdAt?.toMillis?.()||0)%43200000),e}))].sort((a,b)=>b.at-a.at).map(({r,e})=>e?
