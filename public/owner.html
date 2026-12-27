@@ -2374,7 +2374,6 @@ function shiftsCard(full){
   return `<div class="card" style="margin-top:12px">
     <div class="toolbar" style="justify-content:space-between"><h2 style="color:var(--brand-deep)">Shifts</h2>
       ${allShifts.length?`<button class="btn small" type="button" data-shprint>Print / PDF</button>`:""}</div>
-    <p class="muted" style="font-size:.85rem;margin:4px 0 8px">Sales (cash + GCash + Foodpanda) − pay out − fixed expenses − ${SAVE_PCT}% savings (of the sales after pay out and fixed expenses) = Market fund, for the stocks. Worked out when each shift is closed. Tap a shift for its details.</p>
     ${fixedList().length?"":`<div class="flag">No fixed expenses set yet. <button class="btn small" type="button" data-goto="settings">Set fixed expenses</button></div>`}
     ${shiftsErr?`<div class="flag">${esc(shiftsErr)}</div>`:""}
     <div class="tablewrap"><table class="orders shiftlist"><thead><tr><th>Opened</th><th>Closed</th><th class="n">Sales</th><th class="n">Pay out</th><th class="n">Fixed expenses</th><th class="n">${SAVE_PCT}% savings</th><th class="n">Market fund</th></tr></thead>
