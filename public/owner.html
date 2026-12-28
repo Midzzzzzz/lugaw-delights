@@ -124,8 +124,6 @@ table.inv input{width:90px;text-align:right;padding:5px 8px}
 
   <div id="dash" hidden>
     <div class="card toolbar" id="ranges"></div>
-    <!-- Sold through: where the sales came from. Money: where that money is now. Both add up to the same total. -->
-    <div class="sumgrid" id="summary"></div>
     <div class="tabs" id="tabs"></div>
     <div class="chips subtabs" id="subtabs" hidden></div>
     <div id="view"></div>
@@ -393,28 +391,7 @@ $("#view").addEventListener("focusout",()=>setTimeout(()=>{ const a=document.act
 function render(force){
   const a=document.activeElement;
   if(force!==true && a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) && a.closest("#view") && a.id!=="search"){ renderWaiting=true; return; }
-  // Every number here comes from salesBreakdown (common.js), from the same finished orders, so the two
-  // tables always end on the same total. Tap a line to see its orders.
   const done=salesDone();
-  const outs=shiftsInView().flatMap(x=>x.moves||[]).filter(m=>m.type==="out"); // pay outs of the shifts shown
-  // a shift's short comes off the total (a pay out nobody recorded), its over is added (cash nobody rang up)
-  const recordedOut=outs.reduce((t,m)=>t+(m.amount||0),0), diffs=shiftsInView().map(x=>cashDiffFrom(x,orders));
-  const overs=diffs.filter(d=>d>0).reduce((t,d)=>t+d,0), shorts=-diffs.filter(d=>d<0).reduce((t,d)=>t+d,0);
-  const bd=salesBreakdown(done, recordedOut+shorts-overs), up=upcomingPre.filter(o=>o.paymentConfirmed);
-  const ln=(label,count,amount,key,cls="")=>`<${key?`button type="button" data-kind="${key}"`:"div"} class="ln ${cls}"><span>${label}</span><span class="c">${count!=null?plural(count,"order"):""}</span><b>${amount}</b></${key?"button":"div"}>`;
-  $("#summary").innerHTML=`<section class="sum"><h2>Sold through</h2>
-      ${SALE_KINDS.map(([k,l])=>ln(l,bd.kinds[k].count,peso(bd.kinds[k].amount),k)).join("")}
-      ${ln("Total sales",bd.count,peso(bd.total),"all","tot")}</section>
-    <section class="sum"><h2>Money</h2>
-      ${ln("Cash",null,peso(bd.money.cash),"m-cash")}
-      ${ln(`Pay out${outs.length?` (${outs.length}×, latest: ${esc(outs.slice().sort((x,y)=>y.at-x.at)[0].note||"no note")})`:""}`,null,"− "+peso(recordedOut),null,"minus")}
-      ${shorts?ln("Cash short <small class=\"muted\">(pay out not recorded)</small>",null,"− "+peso(shorts),null,"minus"):""}
-      ${overs?ln("Cash over <small class=\"muted\">(not rung up)</small>",null,"+ "+peso(overs)):""}
-      ${ln("Cash left after pay out",null,peso(bd.cashLeft))}
-      ${ln("GCash / QR",null,peso(bd.money.gcash),"m-gcash")}
-      ${ln("Foodpanda / Grab",null,peso(bd.money.platform),"m-platform")}
-      ${bd.money.unpaid?ln("Not paid yet",null,peso(bd.money.unpaid),"m-unpaid"):""}
-      ${ln("Total",null,peso(bd.total-bd.payOut),null,"tot")}</section>`;
   const pending=sellers.filter(s=>s.status==="pending").length+riders.filter(r=>r.status==="pending").length;
   const inAcc=ACCOUNTS.some(([k])=>k===tab); if(inAcc) accTab=tab;
   $("#subtabs").hidden=!inAcc;
@@ -437,7 +414,6 @@ function render(force){
 const pickTab=e=>{ const b=e.target.closest("[data-tab]"); if(b){ tab=b.dataset.tab; if(tab!=="orders") kindFilter=null; render(); } };
 $("#tabs").addEventListener("click",pickTab);
 $("#subtabs").addEventListener("click",pickTab);
-$("#summary").addEventListener("click",e=>{ const b=e.target.closest("[data-kind]"); if(!b) return; kindFilter=b.dataset.kind; tab="orders"; render(); $("#tabs").scrollIntoView({behavior:"smooth",block:"start"}); });
 // The orders behind a line of the summary (kindFilter), exactly the ones it counted
 let kindFilter=null;
 const kindLabel=k=>{ if(k.startsWith("shift:")){ const x=allShifts.find(y=>y.id===k.slice(6)), t=v=>v?.toDate?.()?.toLocaleString("en-PH",{month:"short",day:"numeric",hour:"numeric",minute:"2-digit"})||"now";
