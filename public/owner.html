@@ -1157,18 +1157,6 @@ function renderAnalytics(){
     ${table("Where visitors are",count(vis,v=>v.city?[v.city,v.region].filter(Boolean).join(", "):"Unknown"),"visit","Approximate (from their internet connection).")}
     ${table("Delivery orders by barangay",count(ords.filter(o=>o.mode==="Delivery"),o=>o.zoneName||"Unknown"),"order",`Pickup orders: ${ords.filter(o=>o.mode==="Pickup").length}.`)}
     ${table("Devices",count(vis,v=>DEV[v.dev]||v.dev||"Unknown"),"visit")}
-    ${(()=>{ // every sale (dine-in, take-out, delivery, Foodpanda / Grab) by the hour it was made, a day on average
-      const sold=anaData.sold; if(!sold.length) return "";
-      const first=anaData.from?+anaData.from:Math.min(...sold.map(o=>o.createdAt?.toMillis?.()??Date.now()));
-      const days=Math.max(1,Math.ceil((Math.min(Date.now(),anaData.to?+anaData.to:Date.now())-first)/86400000));
-      const hrs=Array.from({length:24},()=>({amt:0,n:0}));
-      sold.forEach(o=>{ const t=o.createdAt?.toMillis?.(); if(t==null) return; const h=new Date(t).getHours(); hrs[h].amt+=shopAmount(o); hrs[h].n++; });
-      const max=Math.max(1,...hrs.map(h=>h.amt)), lab=h=>new Date(2000,0,1,h).toLocaleTimeString("en-PH",{hour:"numeric"});
-      const gasF=fixedList().find(f=>/gas|lpg|tangke/i.test(f.name)), gasHour=gasF?fixedPerDay(gasF)/24:null;
-      return `<section class="card" style="margin-top:12px"><h2 style="color:var(--brand-deep);font-size:1.1rem;margin:0">Sales by hour <small class="muted" style="font-weight:600">(a day on average, ${plural(days,"day")})</small></h2>
-        <p class="muted" style="margin:4px 0 0;font-size:.85rem">All sales, by the hour the order was made.${gasHour?` Gas costs about ${peso(Math.round(gasHour))} an hour.`:""}</p>
-        <div class="tablewrap"><table class="orders"><tbody>${hrs.map((h,i)=>`<tr><td style="white-space:nowrap">${lab(i)} – ${lab((i+1)%24)}</td><td class="n">${peso(Math.round(h.amt/days))}</td><td class="n muted">${(h.n/days).toFixed(1)} orders</td>
-          <td style="width:40%"><div class="bar" style="width:${Math.round(h.amt/max*100)}%"></div></td></tr>`).join("")}</tbody></table></div></section>`; })()}
     <p class="muted" style="font-size:.8rem;margin:10px 0 0">Visits are counted from Dec 16, 2026 (one per phone a day); orders go back to the first one. Updated ${esc(new Date(anaData.at).toLocaleTimeString("en-PH",{hour:"numeric",minute:"2-digit"}))}.</p>`;
 }
 $("#view").addEventListener("submit",e=>{ if(e.target.id!=="anaCustom") return; e.preventDefault();
