@@ -530,8 +530,7 @@ function renderMenuOff(){
   const soldNow=Object.keys(ITEMS).filter(id=>!ITEMS[id].off && isOff(id)).map(id=>ITEMS[id].name);
   p.innerHTML=`<div class="toolbar" style="justify-content:space-between"><h2 style="color:var(--brand-deep);font-size:1.15rem;margin:0">Out of stock</h2>
       <button class="btn ghost small" type="button" data-moff="close">Close</button></div>
-    ${`<p class="muted" style="margin:4px 0 8px;font-size:.85rem">Tap what ran out. Tap again when it's back.</p>
-    <h3 style="margin:8px 0 4px;font-size:1rem">Ingredients</h3>
+    ${`<div style="margin-top:8px"></div>
     <div class="btnrow">${list.map(g=>{ const out=outIng.has(g.id);
       return `<button type="button" class="btn small${out?"":" ghost"}" data-moff="${esc(g.id)}" aria-pressed="${out}"${menuOffBusy?" disabled":""}>${esc(g.name)} · ${out?"Out":"In stock"}</button>`; }).join("")||`<span class="muted">No ingredients set in the recipes yet (Owner → Menu).</span>`}</div>
     <p style="margin:10px 0 0;font-size:.9rem">${soldNow.length?`<b>Sold out now (${soldNow.length}):</b> ${soldNow.map(esc).join(", ")}`:`<span class="muted">Nothing is sold out.</span>`}</p>`}`;
