@@ -340,7 +340,7 @@ if(isConfigured){
   // Items the owner deleted since this page opened can't be ordered (shown as not available)
   onSnapshot(doc(db,"settings","menu"), s=>{
     if(!s.exists()) return;
-    const live=new Set(); (s.data().sections||[]).forEach(c=>(c.items||[]).forEach(it=>{ if(!it.off) live.add(it.id); }));
+    const live=new Set(); (s.data().sections||[]).filter(c=>!c.off).forEach(c=>(c.items||[]).forEach(it=>{ if(!it.off) live.add(it.id); })); // a hidden category's items too
     removed=new Set(Object.keys(ITEMS).filter(id=>!live.has(id)));
     removed.forEach(id=>{ delete cart[id]; });
     handOffNow(); // recipes may have changed: which items use an ingredient that's out

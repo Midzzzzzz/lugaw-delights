@@ -1843,12 +1843,13 @@ function renderMenu(){
   $("#view").innerHTML=`<section class="card" style="margin-top:12px">
     <h2 style="color:var(--brand-deep)">Menu</h2>
     <p class="muted" style="margin:4px 0 8px;font-size:.85rem">Tap <b>Save menu</b> when you're done (photos save right away).</p>
-    <div class="cats2">${m.map((s,i)=>`<button class="chip ${i===menuCat?"on":""}" data-mact="cat" data-s="${i}">${esc(s.name||"Untitled")} <span class="muted">${s.items.length}</span></button>`).join("")}
+    <div class="cats2">${m.map((s,i)=>`<button class="chip ${i===menuCat?"on":""}" data-mact="cat" data-s="${i}"${s.off?' style="opacity:.55"':""}>${esc(s.name||"Untitled")} <span class="muted">${s.off?"hidden":s.items.length}</span></button>`).join("")}
       <button class="chip" data-mact="sadd">+ Category</button></div>
     ${c?`<div class="msec">
       <div class="mhead"><input data-s="${menuCat}" data-f="name" value="${esc(c.name)}" maxlength="60" aria-label="Category name">
         <label class="chk"><input type="checkbox" data-s="${menuCat}" data-f="box"${c.box?" checked":""}> Take-out box fee</label>
         <label class="chk" title="Customers are told it's a pre-order, delivered 1 day after they order"><input type="checkbox" data-s="${menuCat}" data-f="preorder"${isPreorderSection(c)?" checked":""}> Pre-order (1 day)</label>
+        <label class="chk" title="Customers and sellers don't see this category until you show it again"><input type="checkbox" data-s="${menuCat}" data-f="off"${c.off?" checked":""}> Hide category</label>
         <button class="mini" data-mact="sup" data-s="${menuCat}" aria-label="Move category left"${menuCat?"":" disabled"}>←</button>
         <button class="mini" data-mact="sdown" data-s="${menuCat}" aria-label="Move category right"${menuCat<m.length-1?"":" disabled"}>→</button>
         ${c.items.length?"":`<button class="mini" data-mact="sdel" data-s="${menuCat}">Delete category</button>`}</div>
@@ -1893,7 +1894,7 @@ $("#view").addEventListener("change",e=>{
   if(el.type!=="checkbox" || !el.dataset.f) return;
   const c=menuDraft[+el.dataset.s], it=el.dataset.i!=null?c.items[+el.dataset.i]:null;
   if(it) it[el.dataset.f]=el.checked; else c[el.dataset.f]=el.checked;
-  menuChanged();
+  menuChanged(); if(el.dataset.f==="off") render(true); // the category chip shows "hidden"
 });
 $("#view").addEventListener("click",async e=>{
   const b=e.target.closest("[data-mact]"); if(!b || tab!=="menu") return;
@@ -1951,7 +1952,7 @@ async function saveMenu(b){
   if(bad.length){ menuMsg="Can't save yet: "+[...new Set(bad)].slice(0,3).join("; ")+"."; return render(true); }
   // Remember earlier prices so orders placed before the change still pass the price check
   const old=new Map(); savedMenu().forEach(c=>(c.items||[]).forEach(it=>old.set(it.id,it)));
-  const sections=m.map(c=>({ id:c.id, name:String(c.name).trim(), box:!!c.box, preorder:isPreorderSection(c), note:c.note||"",
+  const sections=m.map(c=>({ id:c.id, name:String(c.name).trim(), box:!!c.box, preorder:isPreorderSection(c), note:c.note||"", ...(c.off?{off:true}:{}),
     items:c.items.map(it=>{
       const o=old.get(it.id); let was=[...(it.was||[])];
       if(o && o.price!==it.price && !was.includes(o.price)) was=[o.price,...was].slice(0,5);

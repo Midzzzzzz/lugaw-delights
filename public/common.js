@@ -54,8 +54,9 @@ async function loadShopInfo() {
 }
 const [MENU_LOADED] = await Promise.all([loadMenu(), loadShopInfo()]);
 export const MENU_SECTIONS = MENU_LOADED;
-// What the menus show: [id, name, price, inc, best] per item, sold-out items left off
-export const MENU = MENU_SECTIONS.map(c => ({ ...c, items: (c.items || []).filter(it => !it.off).map(it => [it.id, it.name, it.price, it.inc, it.best]) }))
+// What the menus show: [id, name, price, inc, best] per item, sold-out items left off, and the
+// categories the owner hid (Menu → Hide category: off) left off too
+export const MENU = MENU_SECTIONS.filter(c => !c.off).map(c => ({ ...c, items: (c.items || []).filter(it => !it.off).map(it => [it.id, it.name, it.price, it.inc, it.best]) }))
   .filter(c => c.items.length);
 // Pre-order categories (platters, party packages): made to order, delivered a day after ordering.
 // The owner ticks "Pre-order" on the category; categories saved before that follow their name.
@@ -94,7 +95,7 @@ export const isPreorder = o => o?.preorder === true || (o?.mode !== "Dine-in" &&
 // Every item, sold out or not (names and prices for older orders)
 export const ITEMS = Object.create(null);
 MENU_SECTIONS.forEach(c => (c.items || []).forEach(it => {
-  ITEMS[it.id] = { id: it.id, name: it.name, price: it.price, inc: it.inc || "", best: !!it.best, cat: c.id, box: !!c.box, pre: isPreorderSection(c), off: !!it.off, was: it.was || [],
+  ITEMS[it.id] = { id: it.id, name: it.name, price: it.price, inc: it.inc || "", best: !!it.best, cat: c.id, box: !!c.box, pre: isPreorderSection(c), off: !!it.off || !!c.off, was: it.was || [],
     recipe: it.recipe || {}, // ingredient id -> amount one serving uses
     takeout: it.takeout || {} }; // ingredient id -> amount used only when it's packed to go (e.g. its take-out box)
 }));
@@ -111,10 +112,10 @@ export function applyMenu(sections) {
     live.add(it.id);
     const t = ITEMS[it.id] || (ITEMS[it.id] = { id: it.id });
     Object.assign(t, { name: it.name, price: it.price, inc: it.inc || "", best: !!it.best, cat: c.id, box: !!c.box, pre: isPreorderSection(c),
-      off: !!it.off, was: it.was || [], recipe: it.recipe || {}, takeout: it.takeout || {} });
+      off: !!it.off || !!c.off, was: it.was || [], recipe: it.recipe || {}, takeout: it.takeout || {} });
   }));
   Object.values(ITEMS).forEach(t => { if (!live.has(t.id)) t.off = true; }); // deleted: kept for older orders, not sold
-  MENU.splice(0, MENU.length, ...sections.map(c => ({ ...c, items: (c.items || []).filter(it => !it.off).map(it => [it.id, it.name, it.price, it.inc, it.best]) }))
+  MENU.splice(0, MENU.length, ...sections.filter(c => !c.off).map(c => ({ ...c, items: (c.items || []).filter(it => !it.off).map(it => [it.id, it.name, it.price, it.inc, it.best]) }))
     .filter(c => c.items.length));
 }
 
