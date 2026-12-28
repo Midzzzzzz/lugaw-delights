@@ -1849,7 +1849,7 @@ function renderMenu(){
       <div class="mhead"><input data-s="${menuCat}" data-f="name" value="${esc(c.name)}" maxlength="60" aria-label="Category name">
         <label class="chk"><input type="checkbox" data-s="${menuCat}" data-f="box"${c.box?" checked":""}> Take-out box fee</label>
         <label class="chk" title="Customers are told it's a pre-order, delivered 1 day after they order"><input type="checkbox" data-s="${menuCat}" data-f="preorder"${isPreorderSection(c)?" checked":""}> Pre-order (1 day)</label>
-        <label class="chk" title="Customers and sellers don't see this category until you show it again"><input type="checkbox" data-s="${menuCat}" data-f="off"${c.off?" checked":""}> Hide category</label>
+        <label class="chk" title="Saved right away: customers and sellers don't see this category until you show it again"><input type="checkbox" data-s="${menuCat}" data-f="off"${c.off?" checked":""}> Hide category</label>
         <button class="mini" data-mact="sup" data-s="${menuCat}" aria-label="Move category left"${menuCat?"":" disabled"}>←</button>
         <button class="mini" data-mact="sdown" data-s="${menuCat}" aria-label="Move category right"${menuCat<m.length-1?"":" disabled"}>→</button>
         ${c.items.length?"":`<button class="mini" data-mact="sdel" data-s="${menuCat}">Delete category</button>`}</div>
@@ -1894,8 +1894,23 @@ $("#view").addEventListener("change",e=>{
   if(el.type!=="checkbox" || !el.dataset.f) return;
   const c=menuDraft[+el.dataset.s], it=el.dataset.i!=null?c.items[+el.dataset.i]:null;
   if(it) it[el.dataset.f]=el.checked; else c[el.dataset.f]=el.checked;
-  menuChanged(); if(el.dataset.f==="off") render(true); // the category chip shows "hidden"
+  if(el.dataset.f==="off" && !it) return hideCategory(c,el.checked);
+  menuChanged();
 });
+// Hide category saves right away (like photos), without the other changes not saved yet: customers
+// and sellers stop seeing it at once. A category that isn't saved yet waits for Save menu.
+async function hideCategory(c,off){
+  const inSaved=menuDoc && (menuDoc.sections||[]).some(x=>x.id===c.id);
+  if(!inSaved){ menuChanged(); return render(true); }
+  const sections=menuDoc.sections.map(x=>{ if(x.id!==c.id) return x; const {off:_,...rest}=x; return off?{...rest,off:true}:rest; });
+  menuMsg=off?`Hiding ${c.name}…`:`Showing ${c.name}…`; render(true);
+  try{
+    await saved(setDoc(doc(db,"settings","menu"),{sections,retired:menuDoc.retired||[],updatedAt:serverTimestamp()}));
+    menuDoc={...menuDoc,sections}; applyMenu(sections);
+    menuMsg=off?`${c.name} is hidden: customers and sellers don't see it.`:`${c.name} is on the menu again.`;
+  }catch(x){ c.off=!off; menuMsg="Couldn't save: "+friendlyError(x); }
+  render(true);
+}
 $("#view").addEventListener("click",async e=>{
   const b=e.target.closest("[data-mact]"); if(!b || tab!=="menu") return;
   const a=b.dataset.mact, m=menuDraft, si=+b.dataset.s, ii=+b.dataset.i, c=m[si];

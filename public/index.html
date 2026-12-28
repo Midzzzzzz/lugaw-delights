@@ -342,6 +342,9 @@ if(isConfigured){
     if(!s.exists()) return;
     const live=new Set(); (s.data().sections||[]).filter(c=>!c.off).forEach(c=>(c.items||[]).forEach(it=>{ if(!it.off) live.add(it.id); })); // a hidden category's items too
     removed=new Set(Object.keys(ITEMS).filter(id=>!live.has(id)));
+    // a category the owner hid (or showed again) since this page opened
+    (s.data().sections||[]).forEach(c=>{ const sec=document.getElementById(c.id); if(sec?.classList.contains("cat")) sec.hidden=!!c.off;
+      const a=document.querySelector(`#cats a[href="#${CSS.escape(c.id)}"]`); if(a) a.hidden=!!c.off; });
     removed.forEach(id=>{ delete cart[id]; });
     handOffNow(); // recipes may have changed: which items use an ingredient that's out
     MENU.forEach(c=>c.items.forEach(([id])=>renderCtl(id))); renderCart();
