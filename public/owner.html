@@ -137,7 +137,7 @@ import { CONTRACT_VERSION, agreementHTML } from "./contract.js";
 import { readLoyverse } from "./loyverse.js";
 import { findShifts, pastSummary } from "./pastshifts.js";
 import { saved, prepMinutes, orderType, businessDate, DAY_START, platformName, boxRow, SHOP, PLATFORMS, shiftSummary, salesRows, isPreorderSection, isPreorder, preorderWhen, saleAt, ymdOf, salesBreakdown, salePayment, saleKindOf, SALE_KINDS } from "./common.js";
-import { notify, setupAlerts, orderSummary, inApp } from "./common.js";
+import { notify, setupAlerts, orderSummary, inApp, isDrinkIngredient } from "./common.js";
 import { auth, db, isConfigured, ITEMS, MENU_SECTIONS, applyMenu, trackerCount, ingredientsLeft, zeroOut, soldOutFrom, calcTotals, orderCode, compressPhoto, MAX_LINES, MAX_QTY, ACTIVE, peso, esc, STATUS, statusLabel, shopAmount, itemsHTML, mapsLink, phoneKey, telLink, loadProofs, proofsHTML, payShotButton, DELIVERY_ZONES, defaultFees, hasPayout, payoutText, friendlyError, setupNotice } from "./common.js";
 
 const $=s=>document.querySelector(s);
@@ -2036,12 +2036,16 @@ function renderInventory(){
     <h2 style="color:var(--brand-deep)">Inventory</h2>
     <p class="muted" style="font-size:.88rem;margin:4px 0 10px">The ingredients sellers can mark <b>Out of stock</b>. Set what each menu item uses in the <b>Menu</b> tab (<b>Ingredients</b>).</p>
     <div class="tablewrap"><table class="inv"><thead><tr><th>Ingredient</th><th>Unit</th><th>Used in</th><th></th></tr></thead><tbody>
-    ${l.map((g,i)=>{ const u=usedBy(g.id);
+    ${(()=>{ // food first, then the drinks apart (a heading row), so they're easy to find
+      const rows=l.map((g,i)=>({g,i,drink:isDrinkIngredient(g.id,savedMenu())})), food=rows.filter(r=>!r.drink), drinks=rows.filter(r=>r.drink);
+      const head=t=>`<tr><td colspan="4" style="padding-top:12px"><b style="color:var(--brand-deep)">${t}</b></td></tr>`;
+      const row=({g,i})=>{ const u=usedBy(g.id);
       return `<tr><td><input data-ing="${i}" data-f="name" value="${esc(g.name)}" maxlength="60" placeholder="e.g. Egg" aria-label="Ingredient name" style="width:100%;text-align:left"></td>
         <td><select data-ing="${i}" data-f="unit" aria-label="Unit" style="width:auto">${[...new Set([...UNITS,g.unit||"pcs"])].map(x=>`<option${x===(g.unit||"pcs")?" selected":""}>${esc(x)}</option>`).join("")}</select></td>
         <td style="font-size:.85rem">${u.length?`${u.length} item${u.length===1?"":"s"} <span class="muted">· ${esc(u.slice(0,4).join(", "))}${u.length>4?", …":""}</span>`:`<span class="muted">Not used</span>`}</td>
-        <td><button class="btn ghost small" data-iact="ingdel" data-i="${i}" data-used="${u.length}" aria-label="Remove ${esc(g.name)}">✕</button></td></tr>`; }).join("")
-      ||`<tr><td colspan="4" class="muted">No ingredients yet. Tap + Add ingredient.</td></tr>`}</tbody></table></div>
+        <td><button class="btn ghost small" data-iact="ingdel" data-i="${i}" data-used="${u.length}" aria-label="Remove ${esc(g.name)}">✕</button></td></tr>`; };
+      if(!rows.length) return `<tr><td colspan="4" class="muted">No ingredients yet. Tap + Add ingredient.</td></tr>`;
+      return (drinks.length?head("Food"):"")+food.map(row).join("")+(drinks.length?head("Drinks")+drinks.map(row).join(""):""); })()}</tbody></table></div>
     <div class="btnrow" style="margin-top:10px"><button class="btn ghost small" data-iact="ingadd">+ Add ingredient</button>
       <button class="btn" data-iact="save">Save inventory</button><span class="muted" style="font-size:.88rem">${esc(ingMsg)}</span></div></section>`;
 }

@@ -182,7 +182,7 @@ import { receiptBytes, openDrawerBytes, toBase64, shiftBytes, refillBytes } from
 import { prepMinutes, orderType, PLATFORMS, salesRows, isPreorder, preorderWhen, preorderReleaseAt, PREORDER_PAY_MINUTES, preorderItems, paymentSent, paymentRejected, saleAt, ymdOf } from "./common.js";
 import { shiftSummary } from "./common.js";
 import { notify, setupAlerts, orderSummary, inApp, ring, stopRing } from "./common.js";
-import { auth, db, isConfigured, SHOP, MENU, ITEMS, applyMenu, trackerCount, belowStandard, ingredientsLeft, zeroOut, servingsLeft, soldOutFrom, shortItem, MAX_LINES, MAX_QTY, peso, esc, STATUS, ACTIVE, statusLabel, calcTotals, mergedLines, shopAmount, boxRow, orderCode, fmtTime, isToday, todayKey, mapsLink, priceCheck, itemsHTML, CANCEL_REASONS, phoneKey, telLink, loadProofs, proofsHTML, payShotButton, hasPayout, payoutText, friendlyError, setupNotice, enableSound, chime } from "./common.js";
+import { auth, db, isConfigured, SHOP, MENU, isDrinkIngredient, ITEMS, applyMenu, trackerCount, belowStandard, ingredientsLeft, zeroOut, servingsLeft, soldOutFrom, shortItem, MAX_LINES, MAX_QTY, peso, esc, STATUS, ACTIVE, statusLabel, calcTotals, mergedLines, shopAmount, boxRow, orderCode, fmtTime, isToday, todayKey, mapsLink, priceCheck, itemsHTML, CANCEL_REASONS, phoneKey, telLink, loadProofs, proofsHTML, payShotButton, hasPayout, payoutText, friendlyError, setupNotice, enableSound, chime } from "./common.js";
 
 const $=s=>document.querySelector(s);
 // The kitchen page is no longer used: a device set up for it opens the seller dashboard again
@@ -530,10 +530,14 @@ function renderMenuOff(){
   const soldNow=Object.keys(ITEMS).filter(id=>!ITEMS[id].off && isOff(id)).map(id=>ITEMS[id].name);
   p.innerHTML=`<div class="toolbar" style="justify-content:space-between"><h2 style="color:var(--brand-deep);font-size:1.15rem;margin:0">Out of stock</h2>
       <button class="btn ghost small" type="button" data-moff="close">Close</button></div>
-    ${`<div style="margin-top:8px"></div>
-    <div class="btnrow">${list.map(g=>{ const out=outIng.has(g.id);
-      return `<button type="button" class="btn small${out?"":" ghost"}" data-moff="${esc(g.id)}" aria-pressed="${out}"${menuOffBusy?" disabled":""}>${esc(g.name)} · ${out?"Out":"In stock"}</button>`; }).join("")||`<span class="muted">No ingredients set in the recipes yet (Owner → Menu).</span>`}</div>
-    <p style="margin:10px 0 0;font-size:.9rem">${soldNow.length?`<b>Sold out now (${soldNow.length}):</b> ${soldNow.map(esc).join(", ")}`:`<span class="muted">Nothing is sold out.</span>`}</p>`}`;
+    ${(()=>{ // drinks apart from the ingredients that are cooked, so they're easy to find
+      const secs=MENU.map(c=>({name:c.name,items:c.items.map(([id])=>ITEMS[id]).filter(Boolean)}));
+      const btn=g=>{ const out=outIng.has(g.id); return `<button type="button" class="btn small${out?"":" ghost"}" data-moff="${esc(g.id)}" aria-pressed="${out}"${menuOffBusy?" disabled":""}>${esc(g.name)} · ${out?"Out":"In stock"}</button>`; };
+      const drinks=list.filter(g=>isDrinkIngredient(g.id,secs)), food=list.filter(g=>!drinks.includes(g));
+      if(!list.length) return `<p class="muted" style="margin:8px 0 0">No ingredients set in the recipes yet (Owner → Menu).</p>`;
+      return (food.length?`<h3 style="margin:8px 0 4px;font-size:1rem">Food</h3><div class="btnrow">${food.map(btn).join("")}</div>`:"")
+        +(drinks.length?`<h3 style="margin:12px 0 4px;font-size:1rem">Drinks</h3><div class="btnrow">${drinks.map(btn).join("")}</div>`:""); })()}
+    <p style="margin:10px 0 0;font-size:.9rem">${soldNow.length?`<b>Sold out now (${soldNow.length}):</b> ${soldNow.map(esc).join(", ")}`:`<span class="muted">Nothing is sold out.</span>`}</p>`;
 }
 $("#menuOffBtn").onclick=()=>{ const p=$("#menuOffPanel"); p.hidden=!p.hidden; renderMenuOff(); if(!p.hidden) p.scrollIntoView({behavior:"smooth",block:"start"}); };
 $("#menuOffPanel").addEventListener("click",async e=>{

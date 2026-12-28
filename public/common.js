@@ -119,6 +119,14 @@ export function applyMenu(sections) {
     .filter(c => c.items.length));
 }
 
+// Drinks are kept apart from the ingredients that are cooked (Out of stock, Inventory): an ingredient
+// is a drink when every menu item that uses it is in a drinks category (e.g. "Drinks")
+export const isDrinkCategory = c => /drink|beverage|inumin|juice|soda|softdrink/i.test(c?.name || "");
+export function isDrinkIngredient(gid, sections) {
+  const users = (sections || []).flatMap(c => (c.items || []).filter(it => gid in (it.recipe || {}) || gid in (it.takeout || {})).map(() => c));
+  return users.length > 0 && users.every(isDrinkCategory);
+}
+
 // ---------- Ingredient stock ----------
 // An order line is packed to go when it's a delivery or pickup, or a dine-in line the seller
 // marked "Box". Packed lines also use the item's take-out ingredients (its box).
