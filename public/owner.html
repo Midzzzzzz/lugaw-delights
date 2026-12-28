@@ -144,7 +144,7 @@ const $=s=>document.querySelector(s);
 let outIngs=[]; // ingredients a seller switched to Out: 0 on hand
 let splitOffset=null; // savings: the owner's correction of where the money is (still counted in the amounts)
 let staffPays=[]; // part payments not yet settled (staffPays where applied == false)
-const attOpen=new Set(); // Attendance: folded sections the owner opened
+const attOpen=new Set(["pay"]); // Attendance: folded sections the owner opened (Pay starts open)
 let crew=[], duties=[], attErr="", attMsg="", attPeriod=null, attStaff=""; // staff attendance (see "Staff attendance & pay")
 let ledger=[], ledgerErr="", agreements={}, store={}, deliveryFees=null, feesSaved=false, feesErr="", reports=[], reportsErr="", subs=[], ordersSub=null, orders=[], sellers=[], kitchen=[], riders=[], contacts={}, open=null, teamErr="";
 let range="shift", pickedShift=null, tab="shifts", filter="all", search="";
@@ -1195,11 +1195,10 @@ function renderAttendance(){
   $("#view").innerHTML=`${attErr?`<div class="flag" style="margin-top:12px">${esc(attErr)}</div>`:""}
   ${onNow.length?`<p style="margin:12px 0 0"><span class="pill go">On duty</span> ${onNow.map(d=>`${esc(d.name)} <span class="muted">(since ${esc(hmOf(dms(d.inAt)))})</span>`).join(", ")}</p>`:""}
   ${attMsg?`<p class="flag" style="margin:12px 0 0">${attMsg}</p>`:""}
-  <div class="card" style="margin-top:12px">
-    <div class="toolbar" style="justify-content:space-between"><h2 style="color:var(--brand-deep);font-size:1.2rem">Pay</h2>
-      <div class="btnrow"><select id="att-staff" aria-label="Show staff" style="width:auto"><option value="">All staff</option>${staffOpts.map(o=>`<option value="${esc(o.id)}"${o.id===attStaff?" selected":""}>${esc(o.name)}</option>`).join("")}</select>
+  ${sec("pay","Pay",`
+    <div class="btnrow" style="justify-content:flex-end;margin-top:8px"><select id="att-staff" aria-label="Show staff" style="width:auto"><option value="">All staff</option>${staffOpts.map(o=>`<option value="${esc(o.id)}"${o.id===attStaff?" selected":""}>${esc(o.name)}</option>`).join("")}</select>
         <select id="att-period" aria-label="Pay period" style="width:auto">${ps.map(x=>`<option value="${x.key}"${x.key===p.key?" selected":""}>${esc(x.label)}</option>`).join("")}</select>
-        ${groups.length?`<button class="btn ghost small" type="button" data-att-payroll="1">Print payroll</button>`:""}</div></div>
+        ${groups.length?`<button class="btn ghost small" type="button" data-att-payroll="1">Print payroll</button>`:""}</div>
     <div class="stats" style="margin-top:8px">
       <div class="stat"><b>${peso(tot.pay)}</b><span>Total pay (${tot.count} dut${tot.count===1?"y":"ies"})</span></div>
       <div class="stat"><b>${peso(tot.paid)}</b><span>Paid</span></div>
@@ -1213,7 +1212,7 @@ function renderAttendance(){
         ${staffSlipIds(g.id,p).length?`<button class="btn ghost small" type="button" data-att-slip="${esc(g.id)}" style="margin-top:4px">Payslip</button>`:""}
         ${g.parts.map(x=>`<div class="muted" style="font-size:.82rem;margin-top:4px">Part paid ${peso(x.amount)}${x.at?.toDate?` · ${esc(x.at.toDate().toLocaleDateString("en-PH",{month:"short",day:"numeric"}))}`:""} <button class="btn ghost small" type="button" data-att-undo="${esc(x.id)}" style="padding:1px 8px">Undo</button></div>`).join("")}</td></tr>`).join("")
       ||`<tr><td colspan="5" class="muted">No duties in ${esc(p.label)}${attStaff?" for this staff member":""}.</td></tr>`}</tbody></table></div>
-  </div>
+`,attOpen.has("pay"))}
   ${sec("duties",`Duties (${inP.length})${attStaff?` · ${esc(staffOpts.find(o=>o.id===attStaff)?.name||"")}`:""}`,`
     <div class="tablewrap"><table class="orders"><thead><tr><th>Date</th><th>Staff</th><th>Time in</th><th>Time out</th><th class="n">Hours</th><th class="n">Pay</th><th></th></tr></thead><tbody>
     ${inP.map(d=>{ const a=dms(d.inAt), b=dms(d.outAt);
