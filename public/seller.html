@@ -189,7 +189,7 @@ const $=s=>document.querySelector(s);
 try{ if(localStorage.getItem("lugaw-device")==="kitchen") localStorage.removeItem("lugaw-device"); }catch(_){}
 let menuOff=new Set(), outIng=new Set(), outCat=new Set(), menuOffBusy=false; // outCat: categories switched to Out // settings/menuOff: ingredients switched to Out (outIng), items switched off one by one before (menuOff)
 // sold out by hand: an ingredient it uses is switched to Out (or the item itself was switched off)
-const isOff=id=>menuOff.has(id) || outCat.has(ITEMS[id]?.cat) || Object.keys(ITEMS[id]?.recipe||{}).some(g=>outIng.has(g));
+const isOff=id=>menuOff.has(id) || Object.keys(ITEMS[id]?.recipe||{}).some(g=>outIng.has(g));
 let crew=[], duties=[], scanStream=null, scanTimer=null, scanBusy=false, lastScan={code:"",at:0}, scanIdle=0, againFor=null; // staff attendance
 let subs=[], lists={}, orders=[], riders=[], contacts={}, asked=new Set(), tab="delivery", known=null;
 let me=null, myName="", myProfile=null, watchSeller=null, registering=false;
@@ -531,20 +531,17 @@ function renderMenuOff(){
   p.innerHTML=`<div class="toolbar" style="justify-content:space-between"><h2 style="color:var(--brand-deep);font-size:1.15rem;margin:0">Out of stock</h2>
       <button class="btn ghost small" type="button" data-moff="close">Close</button></div>
     ${`<p class="muted" style="margin:4px 0 8px;font-size:.85rem">Tap what ran out. Tap again when it's back.</p>
-    <h3 style="margin:8px 0 4px;font-size:1rem">Categories</h3>
-    <div class="btnrow">${MENU.map(c=>{ const out=outCat.has(c.id);
-      return `<button type="button" class="btn small${out?"":" ghost"}" data-mcat="${esc(c.id)}" aria-pressed="${out}"${menuOffBusy?" disabled":""}>${esc(c.name)} · ${out?"Out":"Available"}</button>`; }).join("")}</div>
-    <h3 style="margin:12px 0 4px;font-size:1rem">Ingredients</h3>
+    <h3 style="margin:8px 0 4px;font-size:1rem">Ingredients</h3>
     <div class="btnrow">${list.map(g=>{ const out=outIng.has(g.id);
       return `<button type="button" class="btn small${out?"":" ghost"}" data-moff="${esc(g.id)}" aria-pressed="${out}"${menuOffBusy?" disabled":""}>${esc(g.name)} · ${out?"Out":"In stock"}</button>`; }).join("")||`<span class="muted">No ingredients set in the recipes yet (Owner → Menu).</span>`}</div>
     <p style="margin:10px 0 0;font-size:.9rem">${soldNow.length?`<b>Sold out now (${soldNow.length}):</b> ${soldNow.map(esc).join(", ")}`:`<span class="muted">Nothing is sold out.</span>`}</p>`}`;
 }
 $("#menuOffBtn").onclick=()=>{ const p=$("#menuOffPanel"); p.hidden=!p.hidden; renderMenuOff(); if(!p.hidden) p.scrollIntoView({behavior:"smooth",block:"start"}); };
 $("#menuOffPanel").addEventListener("click",async e=>{
-  const b=e.target.closest("[data-moff],[data-mcat]"); if(!b) return;
+  const b=e.target.closest("[data-moff]"); if(!b) return;
   if(b.dataset.moff==="close"){ $("#menuOffPanel").hidden=true; return; }
-  const ing=new Set(outIng), cats=new Set(outCat), flip=(set,k)=>{ if(set.has(k)) set.delete(k); else set.add(k); };
-  if(b.dataset.mcat) flip(cats,b.dataset.mcat); else flip(ing,b.dataset.moff);
+  const ing=new Set(outIng), cats=new Set(), flip=(set,k)=>{ if(set.has(k)) set.delete(k); else set.add(k); };
+  flip(ing,b.dataset.moff); // ingredients only (categories switched Out before are cleared)
   menuOffBusy=true; renderMenuOff();
   // (items switched off one by one before are cleared: categories and ingredients only now)
   try{ await setDoc(doc(db,"settings","menuOff"),{ids:[],ingredients:[...ing].sort(),cats:[...cats].sort(),updatedAt:serverTimestamp(),by:me.uid,byName:myName}); outIng=ing; outCat=cats; menuOff=new Set(); }
@@ -667,7 +664,7 @@ function openAddItems(o){
   $("#dinePanel").hidden=false; renderDine(); $("#dinePanel").scrollIntoView({behavior:"smooth",block:"start"});
 }
 $("#dineBtn").onclick=()=>{
-  if(!shift){ shiftMsg="Open a shift first: count the cash in the drawer and tap Open shift."; renderShift(); $("#shiftCard").scrollIntoView({behavior:"smooth",block:"center"}); return; }
+  if(!shift){ shiftMsg=""; renderShift(); $("#shiftCard").scrollIntoView({behavior:"smooth",block:"center"}); return; }
   if(addingTo) closeDine(); $("#dinePanel").hidden=false; renderDine(); $("#dinePanel").scrollIntoView({behavior:"smooth",block:"start"}); };
 $("#dineClose").onclick=closeDine;
 function changeQty(key,d){

@@ -396,7 +396,7 @@ function render(force){
   const inAcc=ACCOUNTS.some(([k])=>k===tab); if(inAcc) accTab=tab;
   $("#subtabs").hidden=!inAcc;
   $("#subtabs").innerHTML=inAcc?ACCOUNTS.map(([k,l])=>`<button class="chip${tab===k?" on":""}" data-tab="${k}">${l}</button>`).join(""):"";
-  $("#tabs").innerHTML=[[accTab,"Accounts",allShifts.filter(x=>!x.closedAt).length],["orders","Orders",orders.length],["attendance","Attendance",duties.filter(d=>!d.outAt&&!d.byOwner).length],["analytics","Analytics"],["menu","Menu"],["team","Staff & riders",pending],["reports","Reports",reports.filter(r=>r.status==="open").length],["settings","Shop settings"]]
+  $("#tabs").innerHTML=[[accTab,"Accounts",allShifts.filter(x=>!x.closedAt).length],["orders","Orders",orders.length],["attendance","Attendance",duties.filter(d=>!d.outAt&&!d.byOwner).length],["analytics","Analytics"],["menu","Menu"],["inventory","Inventory"],["team","Staff & riders",pending],["reports","Reports",reports.filter(r=>r.status==="open").length],["settings","Shop settings"]]
     .map(([id,l,n])=>`<button class="${tab===id||(l==="Accounts"&&inAcc)?"on":""}" data-tab="${id}">${l}${n?`<span class="count">${n}</span>`:""}</button>`).join("");
   if(tab==="sales") renderSales(done);
   else if(tab==="orders") renderOrders();
@@ -2027,36 +2027,23 @@ function notTracked(){
   const list=Object.entries(missing).map(([g,n])=>`${ingName(g)} (${[...n].slice(0,3).join(", ")}${n.size>3?"…":""})`);
   return list.length?`<div class="flag" style="margin-top:10px">No standard stock yet, so the dishes that need them show as sold out: ${esc(list.join("; "))}.</div>`:"";
 }
+// Inventory: the list of ingredients (names and units) that the menu items use (Menu → Ingredients)
+// and that sellers mark Out of stock. Stock counting is off, so only the list is saved here.
 function renderInventory(){
-  watchInv();
-  const l=ingDraft||(ingDraft=ingList().map(g=>({...g,par:invDoc?.par?.[g.id]??""}))), left=onHandNow();
-  const due=invDoc?.refillDue, asked=invDoc?.refillAskedAt, done=invDoc?.refilledAt;
-  const status=!invDoc?"":due?`<p class="flag" style="margin:0 0 10px">Refill asked by ${esc(invDoc.refillAskedByName||"the seller")} · ${esc(when(asked))}. Waiting for the kitchen.</p>`
-    :done?`<p style="margin:0 0 10px;font-size:.9rem"><span class="pill go">Refilled</span> by ${esc(invDoc.refilledByName||"the kitchen")} · ${esc(when(done))}</p>`:"";
-  const out=invDoc?soldOutFrom(left,false).map(id=>ITEMS[id]?.name).filter(Boolean):[];
+  const l=ingDraft||(ingDraft=ingList().map(g=>({...g})));
+  const usedBy=id=>savedMenu().flatMap(c=>(c.items||[]).filter(it=>id in (it.recipe||{}) || id in (it.takeout||{})).map(it=>it.name));
   $("#view").innerHTML=`<section class="card" style="margin-top:12px">
     <h2 style="color:var(--brand-deep)">Inventory</h2>
-    <p class="muted" style="font-size:.88rem;margin:4px 0 10px">Set this up once: each ingredient, its <b>price per unit</b> (so the refill list shows what to spend) and its <b>standard stock</b>, how much you want on hand. <b>On hand</b> goes down by itself as orders come in (and back up if an order is deleted). When you count the real stock, type it in <b>On hand</b> and tap <b>Save inventory</b>.
-      When a seller closes their shift, the kitchen is asked to refill everything below standard. Set what each menu item uses in the <b>Menu</b> tab (<b>Ingredients</b>).</p>
-    ${invErr?`<div class="flag">${esc(invErr)}</div>`:""}${status}
-    <div class="tablewrap"><table class="inv"><thead><tr><th>Ingredient</th><th>Unit</th><th class="n">Price per unit (₱)</th><th class="n">Standard stock</th><th class="n">On hand</th><th class="n">To refill</th><th></th></tr></thead><tbody>
-    ${l.map((g,i)=>{ const par=Number(invDoc?.par?.[g.id]), has=invDoc && g.id in (invDoc.par||{}), oh=has?(left[g.id]??invDoc.base?.[g.id]??0):null, need=has?Math.max(0,par-oh):null;
-      return `<tr class="${has&&oh<=0?"out":has&&oh<par*0.2?"low":""}"><td><input data-ing="${i}" data-f="name" value="${esc(g.name)}" maxlength="60" placeholder="e.g. Egg" aria-label="Ingredient name" style="width:100%;text-align:left"></td>
-        <td><select data-ing="${i}" data-f="unit" aria-label="Unit" style="width:auto">${[...new Set([...UNITS,g.unit||"pcs"])].map(u=>`<option${u===(g.unit||"pcs")?" selected":""}>${esc(u)}</option>`).join("")}</select></td>
-        <td class="n"><input type="number" inputmode="decimal" min="0" step="any" data-ing="${i}" data-f="price" value="${esc(g.price??"")}" placeholder="optional" aria-label="Price per ${esc(g.unit||"pcs")} of ${esc(g.name)}"></td>
-        <td class="n"><input type="number" inputmode="decimal" min="0" step="any" data-ing="${i}" data-f="par" value="${esc(g.par)}" aria-label="Standard stock of ${esc(g.name)}"></td>
-        <td class="n"><input type="number" inputmode="decimal" min="0" step="any" data-ing="${i}" data-f="oh" value="${esc(g.oh??(has?fmtQ(oh):""))}" placeholder="${has?"":"same as standard"}" aria-label="On hand of ${esc(g.name)} (real count)"${g.oh!=null?' style="border-color:var(--brand)"':""}>${has&&outIngs.includes(g.id)?`<div class="muted" style="font-size:.75rem">Out (seller)</div>`:""}</td>
-        <td class="n">${need?`<b>${fmtQ(need)}</b>`:has?"0":"—"}</td>
-        <td><button class="btn ghost small" data-iact="ingdel" data-i="${i}" aria-label="Remove ${esc(g.name)}">✕</button></td></tr>`; }).join("")
-      ||`<tr><td colspan="7" class="muted">No ingredients yet. Tap + Add ingredient.</td></tr>`}</tbody></table></div>
+    <p class="muted" style="font-size:.88rem;margin:4px 0 10px">The ingredients sellers can mark <b>Out of stock</b>. Set what each menu item uses in the <b>Menu</b> tab (<b>Ingredients</b>).</p>
+    <div class="tablewrap"><table class="inv"><thead><tr><th>Ingredient</th><th>Unit</th><th>Used in</th><th></th></tr></thead><tbody>
+    ${l.map((g,i)=>{ const u=usedBy(g.id);
+      return `<tr><td><input data-ing="${i}" data-f="name" value="${esc(g.name)}" maxlength="60" placeholder="e.g. Egg" aria-label="Ingredient name" style="width:100%;text-align:left"></td>
+        <td><select data-ing="${i}" data-f="unit" aria-label="Unit" style="width:auto">${[...new Set([...UNITS,g.unit||"pcs"])].map(x=>`<option${x===(g.unit||"pcs")?" selected":""}>${esc(x)}</option>`).join("")}</select></td>
+        <td style="font-size:.85rem">${u.length?`${u.length} item${u.length===1?"":"s"} <span class="muted">· ${esc(u.slice(0,4).join(", "))}${u.length>4?", …":""}</span>`:`<span class="muted">Not used</span>`}</td>
+        <td><button class="btn ghost small" data-iact="ingdel" data-i="${i}" data-used="${u.length}" aria-label="Remove ${esc(g.name)}">✕</button></td></tr>`; }).join("")
+      ||`<tr><td colspan="4" class="muted">No ingredients yet. Tap + Add ingredient.</td></tr>`}</tbody></table></div>
     <div class="btnrow" style="margin-top:10px"><button class="btn ghost small" data-iact="ingadd">+ Add ingredient</button>
-      <button class="btn" data-iact="save">Save inventory</button><span class="muted" style="font-size:.88rem">${esc(ingMsg)}</span></div>
-    ${invDoc?`<p style="margin:10px 0 0;font-size:.9rem"><b>Sold out now:</b> ${out.length?esc(out.join(", ")):"nothing"}</p>`:""}
-    ${invDoc?notTracked():""}</section>
-    ${refills.length?`<section class="card" style="margin-top:12px"><h2 style="color:var(--brand-deep);font-size:1.1rem">Refill history</h2>
-      <div class="tablewrap"><table class="inv"><thead><tr><th>When</th><th>Kitchen</th><th>Bought</th></tr></thead><tbody>
-      ${refills.map(r=>`<tr><td>${esc(when(r.at))}</td><td>${esc(r.byName||"")}</td><td>${esc(Object.entries(r.bought||{}).map(([g,n])=>`${ingName(g)} ${fmtQ(n)} ${ingUnit(g)}`).join(", ")||"—")}</td></tr>`).join("")}
-      </tbody></table></div></section>`:""}`;
+      <button class="btn" data-iact="save">Save inventory</button><span class="muted" style="font-size:.88rem">${esc(ingMsg)}</span></div></section>`;
 }
 $("#view").addEventListener("input",e=>{ if(tab!=="inventory") return;
   const g=e.target.closest("[data-ing]"); if(g){ const f=g.dataset.f, d=ingDraft[+g.dataset.ing];
@@ -2069,24 +2056,13 @@ $("#view").addEventListener("click",async e=>{
   const b=e.target.closest("[data-iact]"); if(!b || tab!=="inventory") return;
   const a=b.dataset.iact;
   if(a==="ingadd"){ ingDraft.push({id:"g"+Date.now().toString(36),name:"",unit:"pcs",par:""}); ingMsg="Not saved yet."; render(true); const r=document.querySelectorAll('[data-ing][data-f="name"]'); r[r.length-1]?.focus(); return; }
-  if(a==="ingdel"){ if(b.dataset.sure!=="1"){ b.dataset.sure="1"; b.textContent="Remove?"; return; } ingDraft.splice(+b.dataset.i,1); ingMsg="Not saved yet."; return render(true); }
+  if(a==="ingdel"){ if(b.dataset.sure!=="1"){ b.dataset.sure="1"; b.textContent=+b.dataset.used?`Remove? Used in ${b.dataset.used}`:"Remove?"; return; } ingDraft.splice(+b.dataset.i,1); ingMsg="Not saved yet."; return render(true); }
   if(a==="save"){
     const list=ingDraft.map(g=>({id:g.id,name:String(g.name).trim(),unit:g.unit||"pcs",...(g.price!=null&&g.price!==""?{price:Math.round(Number(g.price)*100)/100}:{})}));
     if(list.some(g=>!g.name)){ ingMsg="Every ingredient needs a name."; return render(true); }
-    const par={}; ingDraft.forEach(g=>{ if(g.par!=="" && g.par!=null) par[g.id]=Number(g.par); });
-    // On hand from now on: the owner's real count where typed, otherwise what's worked out now
-    // (new ingredients start at their standard stock). The orders after this keep taking off.
-    const left=onHandNow(), counted=ingDraft.some(g=>g.oh!=null), base={};
-    Object.keys(par).forEach(id=>{ const d=ingDraft.find(g=>g.id===id);
-      base[id]=d?.oh!=null?d.oh:invDoc?.par&&id in invDoc.par?Math.round((left[id]??invDoc.base?.[id]??0)*100)/100:par[id]; });
     b.disabled=true;
-    try{
-      const batch=writeBatch(db);
-      batch.set(doc(db,"settings","ingredients"),{list,updatedAt:serverTimestamp()});
-      if(invDoc) batch.update(doc(db,"settings","inventory"),{par,base,since:serverTimestamp(),...(counted?{countedAt:serverTimestamp()}:{})});
-      else batch.set(doc(db,"settings","inventory"),{par,base,since:serverTimestamp(),refillDue:false});
-      await saved(batch.commit()); ingDraft=null; ingMsg=counted?"Saved. On hand now matches your count.":"Saved.";
-    }catch(x){ ingMsg="Couldn't save: "+friendlyError(x)+""; b.disabled=false; }
+    try{ await saved(setDoc(doc(db,"settings","ingredients"),{list,updatedAt:serverTimestamp()})); ingDraft=null; ingMsg="Saved."; }
+    catch(x){ ingMsg="Couldn't save: "+friendlyError(x); b.disabled=false; }
     return render(true);
   }
 });
