@@ -265,6 +265,7 @@ function start(){
     if(tab==="menu"||tab==="inventory") render();
   }, ()=>{}));
   // (menu photos are big: loaded only when the Menu tab is opened, see watchPhotos)
+  subs.push(onSnapshot(doc(db,"costing","main"), s=>{ costDoc=s.exists()?s.data():null; if(!costDirty) costDraft=null; if(tab==="costing") render(); }, ()=>{}));
   subs.push(onSnapshot(doc(db,"settings","ingredients"), s=>{ ingDoc=s.exists()?s.data():null; if(ingMsg!=="Not saved yet.") ingDraft=null; if(tab==="menu"||tab==="inventory") render(); }, ()=>{}));
   // Stock tracker and refill history
   // Stock counting is off (owner's choice, Dec 16 2026): the inventory isn't used. The sold-out list it
@@ -396,7 +397,7 @@ function render(force){
   const inAcc=ACCOUNTS.some(([k])=>k===tab); if(inAcc) accTab=tab;
   $("#subtabs").hidden=!inAcc;
   $("#subtabs").innerHTML=inAcc?ACCOUNTS.map(([k,l])=>`<button class="chip${tab===k?" on":""}" data-tab="${k}">${l}</button>`).join(""):"";
-  $("#tabs").innerHTML=[[accTab,"Accounts",allShifts.filter(x=>!x.closedAt).length],["orders","Orders",orders.length],["attendance","Attendance",duties.filter(d=>!d.outAt&&!d.byOwner).length],["analytics","Analytics"],["menu","Menu"],["inventory","Inventory"],["team","Staff & riders",pending],["reports","Reports",reports.filter(r=>r.status==="open").length],["settings","Shop settings"]]
+  $("#tabs").innerHTML=[[accTab,"Accounts",allShifts.filter(x=>!x.closedAt).length],["orders","Orders",orders.length],["attendance","Attendance",duties.filter(d=>!d.outAt&&!d.byOwner).length],["analytics","Analytics"],["menu","Menu"],["inventory","Inventory"],["costing","Costing"],["team","Staff & riders",pending],["reports","Reports",reports.filter(r=>r.status==="open").length],["settings","Shop settings"]]
     .map(([id,l,n])=>`<button class="${tab===id||(l==="Accounts"&&inAcc)?"on":""}" data-tab="${id}">${l}${n?`<span class="count">${n}</span>`:""}</button>`).join("");
   if(tab==="sales") renderSales(done);
   else if(tab==="orders") renderOrders();
@@ -409,6 +410,7 @@ function render(force){
   else if(tab==="shifts") renderShifts();
   else if(tab==="menu"){ watchPhotos(); renderMenu(); }
   else if(tab==="inventory") renderInventory();
+  else if(tab==="costing") renderCosting();
   else renderSettings();
 }
 const pickTab=e=>{ const b=e.target.closest("[data-tab]"); if(b){ tab=b.dataset.tab; if(tab!=="orders") kindFilter=null; render(); } };
@@ -2004,6 +2006,98 @@ async function saveMenu(b){
   }catch(x){ menuMsg="Couldn't save: "+friendlyError(x); }
   render(true);
 }
+
+// ---------- Costing ----------
+// What one serving of a menu item costs: the owner lists the ingredients with what was bought and
+// the price paid (e.g. 30 pcs egg for ₱250 = ₱8.33 a piece), then what one serving uses. The cost,
+// the earning at today's price and the price for the earning wanted (margin: % of the price) show
+// for every item. Saved in costing/main (owner only): { ings: [{ id, name, unit, qty, price }],
+// uses: { itemId: { ingId: amount } }, margin }.
+let costDoc=null, costDraft=null, costDirty=false, costMsg="", costCat=0, costOpen=null;
+function costState(){
+  if(!costDraft){ const d=costDoc||{}; costDraft={ings:clone(d.ings||[]),uses:Object.fromEntries(Object.entries(d.uses||{}).map(([k,v])=>[k,Object.entries(v).map(([g,q])=>({g,q}))])),margin:d.margin||50}; costDirty=false; }
+  return costDraft;
+}
+const perUnit=g=>g&&g.qty>0&&g.price>=0?g.price/g.qty:0;
+const centavo=n=>"₱"+(Math.round(n*100)/100).toLocaleString("en-PH",{minimumFractionDigits:2,maximumFractionDigits:2});
+function itemCost(st,id){ return (st.uses[id]||[]).reduce((t,u)=>t+(Number(u.q)||0)*perUnit(st.ings.find(g=>g.id===u.g)),0); }
+const priceFor=(cost,m)=>Math.ceil(cost/(1-m/100)); // the price where the earning is m% of the price
+function renderCosting(){
+  const st=costState(), secs=savedMenu(), c=secs[Math.min(costCat,secs.length-1)]||null, m=st.margin;
+  const unitOpts=u=>[...new Set([...UNITS,u||"pcs"])].map(x=>`<option${x===(u||"pcs")?" selected":""}>${esc(x)}</option>`).join("");
+  $("#view").innerHTML=`<section class="card" style="margin-top:12px">
+    <h2 style="color:var(--brand-deep)">Ingredient prices</h2>
+    <p class="muted" style="margin:4px 0 8px;font-size:.85rem">What you buy and what you pay, e.g. <b>30 pcs</b> egg for <b>₱250</b>. Include oil, gas, cups and boxes too.</p>
+    <div class="tablewrap"><table class="inv"><thead><tr><th>Ingredient</th><th class="n">Bought</th><th>Unit</th><th class="n">Price paid (₱)</th><th class="n">Per unit</th><th></th></tr></thead><tbody>
+    ${st.ings.map((g,i)=>`<tr><td><input data-cing="${i}" data-f="name" value="${esc(g.name)}" maxlength="60" placeholder="e.g. Egg" aria-label="Ingredient" style="width:100%;text-align:left"></td>
+      <td class="n"><input type="number" inputmode="decimal" min="0" step="any" data-cing="${i}" data-f="qty" value="${esc(g.qty??"")}" aria-label="How much was bought" style="width:90px"></td>
+      <td><select data-cing="${i}" data-f="unit" aria-label="Unit" style="width:auto">${unitOpts(g.unit)}</select></td>
+      <td class="n"><input type="number" inputmode="decimal" min="0" step="any" data-cing="${i}" data-f="price" value="${esc(g.price??"")}" aria-label="Price paid" style="width:100px"></td>
+      <td class="n">${g.qty>0&&g.price>=0?`${centavo(perUnit(g))} <span class="muted">/ ${esc(g.unit||"pcs")}</span>`:"—"}</td>
+      <td><button class="btn ghost small" type="button" data-cact="ingdel" data-i="${i}" aria-label="Remove ${esc(g.name)}">✕</button></td></tr>`).join("")
+      ||`<tr><td colspan="6" class="muted">No ingredients yet.</td></tr>`}</tbody></table></div>
+    <div class="btnrow" style="margin-top:8px"><button class="btn ghost small" type="button" data-cact="ingadd">+ Add ingredient</button>
+      ${!st.ings.length&&ingList().length?`<button class="btn ghost small" type="button" data-cact="ingcopy">Start with the Inventory list</button>`:""}</div>
+  </section>
+  <section class="card" style="margin-top:12px">
+    <div class="toolbar" style="justify-content:space-between"><h2 style="color:var(--brand-deep)">Menu costing</h2>
+      <label class="f" style="flex-direction:row;align-items:center;gap:6px">Earning<input type="number" inputmode="numeric" min="1" max="90" step="1" data-cmargin value="${m}" aria-label="Earning in percent of the price" style="width:70px">% of the price</label></div>
+    <p class="muted" style="margin:4px 0 8px;font-size:.85rem">Tap an item and add what one serving uses. <b>Price for ${m}%</b>: the cost is ${100-m}% of it, the earning ${m}%.</p>
+    <div class="cats2">${secs.map((x,i)=>`<button class="chip ${x===c?"on":""}" type="button" data-cact="cat" data-i="${i}">${esc(x.name)}</button>`).join("")}</div>
+    ${c?`<div class="tablewrap" style="margin-top:8px"><table class="orders"><thead><tr><th>Item</th><th class="n">Cost</th><th class="n">Price now</th><th class="n">Earning now</th><th class="n">Price for ${m}%</th></tr></thead><tbody>
+    ${(c.items||[]).map(it=>{ const cost=itemCost(st,it.id), has=(st.uses[it.id]||[]).length, earn=it.price-cost, pct=it.price>0?Math.round(earn/it.price*100):0, open=costOpen===it.id;
+      return `<tr data-cact="open" data-id="${esc(it.id)}" style="cursor:pointer"><td><b>${esc(it.name)}</b>${has?"":` <span class="muted" style="font-size:.8rem">· tap to add</span>`}</td>
+        <td class="n">${has?centavo(cost):"—"}</td><td class="n">${peso(it.price)}</td>
+        <td class="n">${has?`<span style="color:${pct>=m?"var(--ok)":"var(--brand-deep)"};font-weight:700">${earn<0?"− ":""}${centavo(Math.abs(earn))} (${pct}%)</span>`:"—"}</td>
+        <td class="n">${has?`<b>${peso(priceFor(cost,m))}</b>`:"—"}</td></tr>
+      ${open?`<tr><td colspan="5" style="background:var(--sunk,#f6f2ea)">
+        ${(st.uses[it.id]||[]).map((u,ui)=>{ const g=st.ings.find(x=>x.id===u.g); return `<div class="btnrow" style="align-items:center;margin:4px 0">
+          <select data-cuse="${esc(it.id)}" data-ui="${ui}" data-f="g" aria-label="Ingredient" style="width:auto">${g?"":`<option value="${esc(u.g)}" selected>Removed ingredient</option>`}${st.ings.map(x=>`<option value="${esc(x.id)}"${x.id===u.g?" selected":""}>${esc(x.name||"Unnamed")}</option>`).join("")}</select>
+          <input type="number" inputmode="decimal" min="0" step="any" data-cuse="${esc(it.id)}" data-ui="${ui}" data-f="q" value="${esc(u.q)}" aria-label="Amount one serving uses" style="width:90px">
+          <span class="muted">${esc(g?.unit||"")}</span><span>= ${centavo((Number(u.q)||0)*perUnit(g))}</span>
+          <button class="btn ghost small" type="button" data-cact="usedel" data-id="${esc(it.id)}" data-ui="${ui}" aria-label="Remove">✕</button></div>`; }).join("")||`<p class="muted" style="margin:4px 0">Nothing yet.</p>`}
+        ${st.ings.length?`<button class="btn ghost small" type="button" data-cact="useadd" data-id="${esc(it.id)}">+ Add ingredient</button>`:`<p class="muted" style="margin:4px 0">Add the ingredient prices above first.</p>`}</td></tr>`:""}`; }).join("")}
+    </tbody></table></div>`:`<p class="empty">No menu yet.</p>`}
+    <div class="msave"><button class="btn" type="button" data-cact="save"${costDirty?"":" disabled"}>Save costing</button>
+      <button class="btn ghost small" type="button" data-cact="discard"${costDirty?"":" disabled"}>Discard changes</button>
+      <span id="costMsg" class="muted" style="font-size:.88rem">${esc(costMsg||(costDirty?"You have unsaved changes.":""))}</span></div>
+  </section>`;
+}
+const costChanged=()=>{ costDirty=true; costMsg=""; document.querySelectorAll('[data-cact="save"],[data-cact="discard"]').forEach(b=>b.disabled=false); const m=$("#costMsg"); if(m) m.textContent="You have unsaved changes."; };
+$("#view").addEventListener("input",e=>{ if(tab!=="costing") return; const el=e.target, st=costState();
+  if(el.dataset.cing!=null){ const g=st.ings[+el.dataset.cing], f=el.dataset.f; g[f]=f==="name"||f==="unit"?el.value:(el.value===""?"":Math.max(0,Number(el.value))); costChanged(); }
+  else if(el.dataset.cuse!=null && el.dataset.f==="q"){ st.uses[el.dataset.cuse][+el.dataset.ui].q=el.value===""?"":Math.max(0,Number(el.value)); costChanged(); }
+  else if(el.dataset.cmargin!=null){ const v=Math.floor(Number(el.value)); if(v>=1&&v<=90){ st.margin=v; costChanged(); } }
+});
+// a select or a finished number redraws the costs
+$("#view").addEventListener("change",e=>{ if(tab!=="costing") return; const el=e.target, st=costState();
+  if(el.dataset.cuse!=null && el.dataset.f==="g"){ st.uses[el.dataset.cuse][+el.dataset.ui].g=el.value; costChanged(); }
+  if(el.dataset.cing!=null && el.dataset.f==="unit"){ st.ings[+el.dataset.cing].unit=el.value; costChanged(); }
+  // redrawn once the owner isn't typing in another box (a redraw would move them out of it)
+  setTimeout(()=>{ const f=document.activeElement; if(!(f && /^(INPUT|SELECT)$/.test(f.tagName) && f.closest("#view") && f!==el)) render(true); else renderWaiting=true; },0);
+});
+$("#view").addEventListener("click",async e=>{ if(tab!=="costing") return;
+  const b=e.target.closest("[data-cact]"); if(!b || (b.tagName==="TR" && e.target.closest("input,select,button"))) return;
+  const a=b.dataset.cact, st=costState();
+  if(a==="cat"){ costCat=+b.dataset.i; costOpen=null; return render(true); }
+  if(a==="open"){ costOpen=costOpen===b.dataset.id?null:b.dataset.id; return render(true); }
+  if(a==="ingadd"){ st.ings.push({id:"c"+Date.now().toString(36),name:"",unit:"pcs",qty:"",price:""}); costChanged(); render(true); const r=document.querySelectorAll('[data-cing][data-f="name"]'); r[r.length-1]?.focus(); return; }
+  if(a==="ingcopy"){ st.ings=ingList().map(g=>({id:"c"+g.id,name:g.name,unit:g.unit||"pcs",qty:"",price:""})); costChanged(); return render(true); }
+  if(a==="ingdel"){ if(b.dataset.sure!=="1"){ b.dataset.sure="1"; b.textContent="Remove?"; return; }
+    const id=st.ings[+b.dataset.i].id; st.ings.splice(+b.dataset.i,1); Object.keys(st.uses).forEach(k=>{ st.uses[k]=st.uses[k].filter(u=>u.g!==id); }); costChanged(); return render(true); }
+  if(a==="useadd"){ const l=st.uses[b.dataset.id]||(st.uses[b.dataset.id]=[]); const g=st.ings.find(x=>!l.some(u=>u.g===x.id))||st.ings[0]; l.push({g:g.id,q:1}); costChanged(); return render(true); }
+  if(a==="usedel"){ st.uses[b.dataset.id].splice(+b.dataset.ui,1); costChanged(); return render(true); }
+  if(a==="discard"){ costDraft=null; costDirty=false; costMsg=""; return render(true); }
+  if(a==="save"){
+    if(st.ings.some(g=>!String(g.name).trim())){ costMsg="Every ingredient needs a name."; return render(true); }
+    const ings=st.ings.map(g=>({id:g.id,name:String(g.name).trim().slice(0,60),unit:g.unit||"pcs",qty:Number(g.qty)||0,price:Number(g.price)||0}));
+    const uses={}; Object.entries(st.uses).forEach(([k,l])=>{ const mp={}; l.forEach(u=>{ if(ings.some(g=>g.id===u.g) && Number(u.q)>0) mp[u.g]=(mp[u.g]||0)+Number(u.q); }); if(Object.keys(mp).length) uses[k]=mp; });
+    b.disabled=true; costMsg="Saving…";
+    try{ await saved(setDoc(doc(db,"costing","main"),{ings,uses,margin:st.margin,updatedAt:serverTimestamp()})); costDoc={ings,uses,margin:st.margin}; costDraft=null; costDirty=false; costMsg="Saved."; }
+    catch(x){ costMsg="Couldn't save: "+friendlyError(x); }
+    return render(true);
+  }
+});
 
 // ---------- Inventory (stock tracker) ----------
 // Set once, like the delivery fees: the owner lists the ingredients and each one's standard

@@ -479,6 +479,17 @@ service cloud.firestore {
         && request.resource.data.savePct is int && request.resource.data.savePct >= 0 && request.resource.data.savePct <= 90
         && request.resource.data.updatedAt == request.time;
     }
+    // Menu costing (owner.html → Costing): the ingredients' prices and what one serving of each menu
+    // item uses, for the cost of a dish and the price for the earning the owner wants. Owner only.
+    match /costing/{id} {
+      allow read: if isAdmin();
+      allow write: if isAdmin() && id == 'main'
+        && request.resource.data.keys().hasOnly(['ings', 'uses', 'margin', 'updatedAt'])
+        && request.resource.data.ings is list && request.resource.data.ings.size() <= 300
+        && request.resource.data.uses is map && request.resource.data.uses.size() <= 400
+        && request.resource.data.margin is int && request.resource.data.margin >= 1 && request.resource.data.margin <= 90
+        && request.resource.data.updatedAt == request.time;
+    }
     match /bizCosts/{id} {
       allow read: if isAdmin();
       allow write: if isAdmin() && id == 'main'
