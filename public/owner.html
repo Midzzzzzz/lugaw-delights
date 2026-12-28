@@ -1222,7 +1222,8 @@ function renderAttendance(){
   <div class="card" style="margin-top:12px">
     <div class="toolbar" style="justify-content:space-between"><h2 style="color:var(--brand-deep);font-size:1.2rem">Pay</h2>
       <div class="btnrow"><select id="att-staff" aria-label="Show staff" style="width:auto"><option value="">All staff</option>${staffOpts.map(o=>`<option value="${esc(o.id)}"${o.id===attStaff?" selected":""}>${esc(o.name)}</option>`).join("")}</select>
-        <select id="att-period" aria-label="Pay period" style="width:auto">${ps.map(x=>`<option value="${x.key}"${x.key===p.key?" selected":""}>${esc(x.label)}</option>`).join("")}</select></div></div>
+        <select id="att-period" aria-label="Pay period" style="width:auto">${ps.map(x=>`<option value="${x.key}"${x.key===p.key?" selected":""}>${esc(x.label)}</option>`).join("")}</select>
+        ${groups.length?`<button class="btn ghost small" type="button" data-att-payroll="1">Print payroll</button>`:""}</div></div>
     <div class="stats" style="margin-top:8px">
       <div class="stat"><b>${peso(tot.pay)}</b><span>Total pay (${tot.count} dut${tot.count===1?"y":"ies"})</span></div>
       <div class="stat"><b>${peso(tot.paid)}</b><span>Paid</span></div>
@@ -1233,6 +1234,7 @@ function renderAttendance(){
     <div class="tablewrap"><table class="orders"><thead><tr><th>Staff</th><th class="n">Duties</th><th class="n">Pay</th><th class="n">Still to pay</th><th></th></tr></thead><tbody>
     ${groups.map(g=>`<tr><td><b>${esc(g.name)}</b></td><td class="n">${g.count}</td><td class="n">${peso(g.pay)}</td><td class="n">${peso(g.pay-g.paid)}</td>
       <td>${g.pay-g.paid>0?`<div class="btnrow"><button class="btn ghost small" type="button" data-att-part="${esc(g.id)}">Pay part</button><button class="btn small" type="button" data-att-pay="${esc(g.id)}">Mark paid</button></div>`:`<span class="pill go">Paid</span>`}
+        ${staffSlipIds(g.id,p).length?`<button class="btn ghost small" type="button" data-att-slip="${esc(g.id)}" style="margin-top:4px">Payslip</button>`:""}
         ${g.parts.map(x=>`<div class="muted" style="font-size:.82rem;margin-top:4px">Part paid ${peso(x.amount)}${x.at?.toDate?` · ${esc(x.at.toDate().toLocaleDateString("en-PH",{month:"short",day:"numeric"}))}`:""} <button class="btn ghost small" type="button" data-att-undo="${esc(x.id)}" style="padding:1px 8px">Undo</button></div>`).join("")}</td></tr>`).join("")
       ||`<tr><td colspan="5" class="muted">No duties in ${esc(p.label)}${attStaff?" for this staff member":""}.</td></tr>`}</tbody></table></div>
   </div>
@@ -1287,6 +1289,69 @@ async function paySalary(list,parts=[]){ // parts: part payments given before (o
   list.forEach(x=>bt.update(doc(db,"attendance",x.id),{...(x.paidAt?{}:{paidAt:serverTimestamp()}),paidLedger:lref?lref.id:(parts[0]?.ledgerId||"none")}));
   parts.forEach(x=>bt.update(doc(db,"staffPays",x.id),{applied:true,appliedAt:serverTimestamp()}));
   await bt.commit();
+  return lref?lref.id:(parts[0]?.ledgerId||"");
+}
+// Payroll: a payslip for one payment (the duties paid together), and the payroll sheet of a pay period
+const dayOf=t=>t==null?"":new Date(t).toLocaleDateString("en-PH",{weekday:"short",month:"short",day:"numeric"});
+function payDocHTML(title,sub,body){
+  return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)}</title><style>
+    @page{margin:10mm}body{font-family:Arial,Helvetica,sans-serif;font-size:12px;color:#000;background:#fff;margin:12px auto;max-width:760px}
+    .head{display:flex;align-items:center;gap:12px;border-bottom:2px solid #000;padding-bottom:6px}.head img{width:46px;height:46px;object-fit:contain}
+    h1{font-size:16px;margin:0}h2{font-size:15px;margin:12px 0 2px}h3{font-size:13px;margin:14px 0 2px}.muted{color:#555}
+    table{width:100%;border-collapse:collapse;margin-top:6px}th,td{border-bottom:1px solid #ccc;padding:5px 4px;text-align:left}th{background:#f2f2f2;font-size:11px}
+    tr{break-inside:avoid}.n{text-align:right;white-space:nowrap}.tot td{font-weight:bold;border-top:2px solid #000}
+    .slip{break-inside:avoid;page-break-inside:avoid}.sign{display:flex;gap:30px;margin-top:34px}.sign div{flex:1;border-top:1px solid #000;padding-top:4px;text-align:center;font-size:11px}
+    .noprint{text-align:center;margin-top:14px}.noprint button{font:inherit;padding:8px 14px}@media print{.noprint{display:none}}</style></head><body>
+    <div class="head"><img src="${location.origin}/logo.jpg" alt=""><div><h1>${esc(SHOP.name)}</h1><div>${esc(SHOP.receiptAddress||SHOP.pickupAddress||"")} · ${esc(SHOP.phone||"")}</div></div></div>
+    <h2>${esc(title)}</h2><div class="muted">${esc(sub)} · Printed ${esc(new Date().toLocaleString("en-PH",{dateStyle:"medium",timeStyle:"short"}))}</div>
+    ${body}
+    <div class="noprint"><button onclick="print()">Print / Save as PDF</button> <button onclick="close()">Close</button></div>
+    <script>addEventListener("load",()=>setTimeout(print,400))<\/script></body></html>`;
+}
+function openPayDoc(name,html){
+  const p=window.Capacitor?.Plugins?.Printer?.printHtml?.({name,html:html.split("<script>")[0]+"</body></html>"});
+  if(p){ p.catch(()=>{}); return true; }
+  const w=window.open("","_blank"); if(!w) return false;
+  w.document.open(); w.document.write(html); w.document.close(); return true;
+}
+// one payslip: the duties paid in one payment (same paidLedger), what was paid before (part payments) and now
+function slipBody(list,payId,paidNow){
+  list=[...list].sort((a,b)=>(dms(a.inAt)??0)-(dms(b.inAt)??0));
+  const total=list.reduce((t,x)=>t+(x.rate||0),0), le=ledger.find(x=>x.id===payId);
+  const amt=paidNow??le?.amount, now=amt!=null&&amt<=total?amt:total, before=total-now, paidAt=Math.max(...list.map(x=>dms(x.paidAt)||0));
+  return `<div class="slip"><h3>${esc(list[0].name)}</h3>
+    <div class="muted">Paid ${paidAt?esc(new Date(paidAt).toLocaleDateString("en-PH",{dateStyle:"medium"})):""} · ${`${list.length} dut${list.length===1?"y":"ies"}`} · ${esc(dayOf(dms(list[0].inAt)))}${list.length>1?" – "+esc(dayOf(dms(list[list.length-1].inAt))):""}</div>
+    <table><thead><tr><th>Date</th><th>Time in</th><th>Time out</th><th class="n">Hours</th><th class="n">Pay</th></tr></thead><tbody>
+    ${list.map(d=>{ const a=dms(d.inAt), b=dms(d.outAt); return `<tr><td>${esc(dayOf(a))}</td><td>${esc(hmOf(a))}</td><td>${b?esc(hmOf(b)):"—"}</td><td class="n">${a&&b?((b-a)/3600000).toFixed(1):""}</td><td class="n">${peso(d.rate||0)}</td></tr>`; }).join("")}
+    <tr class="tot"><td colspan="4">Total pay</td><td class="n">${peso(total)}</td></tr>
+    ${before?`<tr><td colspan="4">Paid before (part payments)</td><td class="n">${peso(before)}</td></tr><tr class="tot"><td colspan="4">Paid now</td><td class="n">${peso(now)}</td></tr>`:""}
+    </tbody></table>
+    <div class="sign"><div>Received by ${esc(list[0].name)}</div><div>Paid by</div></div></div>`;
+}
+function printSlip(payId,paidNow,crewId){
+  const list=duties.filter(x=>x.paidAt && x.paidLedger===payId && (!crewId || x.crewId===crewId));
+  if(!list.length) return false;
+  return openPayDoc(`Payslip - ${list[0].name}`,payDocHTML("Payslip",list[0].name,slipBody(list,payId,paidNow)));
+}
+// the payslips of one staff member's payments that have duties in this pay period
+function staffSlipIds(crewId,p){
+  return [...new Set(duties.filter(x=>x.crewId===crewId && x.paidAt && x.paidLedger && inPeriodAny(x,p)).map(x=>x.paidLedger))];
+}
+const inPeriodAny=(d,p)=>{ const t=dms(d.inAt)??Date.now(); return t>=p.from && t<p.to; };
+function printStaffSlips(crewId,p){
+  const ids=staffSlipIds(crewId,p); if(!ids.length) return false;
+  const name=duties.find(x=>x.crewId===crewId)?.name||"";
+  return openPayDoc(`Payslip - ${name}`,payDocHTML("Payslip",`${name} · ${p.label}`,ids.map(id=>slipBody(duties.filter(x=>x.paidLedger===id && x.crewId===crewId),id)).join("")));
+}
+// the payroll sheet: every staff member's pay in the period, with a line to sign
+function printPayroll(groups,p){
+  const tot=groups.reduce((t,g)=>({count:t.count+g.count,pay:t.pay+g.pay,paid:t.paid+g.paid}),{count:0,pay:0,paid:0});
+  const lastPaid=g=>{ const t=Math.max(0,...duties.filter(x=>x.crewId===g.id && x.paidAt && inPayPeriod(x,p)).map(x=>dms(x.paidAt)||0)); return t?new Date(t).toLocaleDateString("en-PH",{month:"short",day:"numeric"}):""; };
+  const body=`<table><thead><tr><th>Staff</th><th class="n">Duties</th><th class="n">Pay</th><th class="n">Paid</th><th class="n">Still to pay</th><th>Date paid</th><th style="width:22%">Signature</th></tr></thead><tbody>
+    ${groups.map(g=>`<tr><td><b>${esc(g.name)}</b></td><td class="n">${g.count}</td><td class="n">${peso(g.pay)}</td><td class="n">${peso(g.paid)}</td><td class="n">${peso(g.pay-g.paid)}</td><td>${esc(lastPaid(g))}</td><td></td></tr>`).join("")||`<tr><td colspan="7" class="muted">No duties.</td></tr>`}
+    <tr class="tot"><td>Total</td><td class="n">${tot.count}</td><td class="n">${peso(tot.pay)}</td><td class="n">${peso(tot.paid)}</td><td class="n">${peso(tot.pay-tot.paid)}</td><td colspan="2"></td></tr></tbody></table>
+    <div class="sign"><div>Prepared by</div><div>Approved by</div></div>`;
+  return openPayDoc(`Payroll ${p.label}`,payDocHTML("Payroll",p.label,body));
 }
 const loadQrLib=()=>window.qrcode?Promise.resolve():new Promise((ok,bad)=>{ const sc=document.createElement("script"); sc.src="qrcode.js"; sc.onload=ok; sc.onerror=bad; document.head.append(sc); });
 async function printCards(list){
@@ -1377,10 +1442,17 @@ ${note[0].toUpperCase()+note.slice(1)}.`:""}`)) return;
 });
 $("#view").addEventListener("click",async e=>{
   if(tab!=="attendance") return;
-  const b=e.target.closest("[data-att-cards],[data-att-newcard],[data-att-remove],[data-att-pay],[data-att-part],[data-att-undo],[data-att-oldpay],[data-att-out],[data-att-del]"); if(!b) return;
+  const b=e.target.closest("[data-att-cards],[data-att-newcard],[data-att-remove],[data-att-pay],[data-att-part],[data-att-undo],[data-att-oldpay],[data-att-out],[data-att-del],[data-att-slip],[data-att-slipid],[data-att-payroll]"); if(!b) return;
   const d=b.dataset;
   try{
-    if(d.attCards) printCards(d.attCards==="all"?crew:crew.filter(c=>c.id===d.attCards));
+    if(d.attSlip){ if(!printStaffSlips(d.attSlip,payPeriods().find(x=>x.key===attPeriod))){ attMsg="Allow pop-ups to print the payslip."; render(true); } }
+    else if(d.attSlipid){ if(!printSlip(d.attSlipid,null,d.attCrew)){ attMsg="Allow pop-ups to print the payslip."; render(true); } }
+    else if(d.attPayroll!=null){ const p=payPeriods().find(x=>x.key===attPeriod), ps=staffPays;
+      // the same rows as the Pay table
+      const by=new Map(); duties.filter(x=>inPayPeriod(x,p) && (!attStaff || x.crewId===attStaff)).forEach(x=>{ const g=by.get(x.crewId)||{id:x.crewId,name:crew.find(c=>c.id===x.crewId)?.name||x.name,count:0,pay:0,paid:0}; g.count++; g.pay+=x.rate||0; if(x.paidAt) g.paid+=x.rate||0; by.set(x.crewId,g); });
+      by.forEach(g=>{ g.paid+=Math.min(g.pay-g.paid,ps.filter(x=>x.crewId===g.id).reduce((t,x)=>t+x.amount,0)); });
+      if(!printPayroll([...by.values()].sort((a,b)=>a.name.localeCompare(b.name)),p)){ attMsg="Allow pop-ups to print the payroll."; render(true); } }
+    else if(d.attCards) printCards(d.attCards==="all"?crew:crew.filter(c=>c.id===d.attCards));
     else if(d.attNewcard){ const c=crew.find(x=>x.id===d.attNewcard);
       if(c && confirm(`Make a new QR card for ${c.name}? The old card stops working.`)){ const code=newCode(); await updateDoc(doc(db,"crew",c.id),{code}); printCards([{...c,code}]); } }
     else if(d.attRemove){ const c=crew.find(x=>x.id===d.attRemove);
@@ -1396,7 +1468,10 @@ $("#view").addEventListener("click",async e=>{
       const parts=staffPays.filter(x=>x.crewId===d.attPay), before=parts.reduce((t,x)=>t+x.amount,0), full=list.reduce((t,x)=>t+(x.rate||0),0), sum=Math.max(0,full-before);
       if(list.length && confirm(`Mark ${list.length} dut${list.length===1?"y":"ies"} of ${list[0].name} as paid (${peso(full)}${before?`, ${peso(before)} already paid: ${peso(sum)} left`:""})?
 
-${peso(sum)} is taken from Accounts → Fund → Fixed expenses.`)){ await paySalary(list,parts); attMsg=""; } }
+${peso(sum)} is taken from Accounts → Fund → Fixed expenses.`)){ const id=await paySalary(list,parts);
+        attMsg=`${esc(list[0].name)} is paid ${peso(sum)}. <button class="btn small" type="button" data-att-slipid="${esc(id)}" data-att-crew="${esc(d.attPay)}">Print payslip</button>`;
+        duties=duties.map(x=>list.some(y=>y.id===x.id)?{...x,paidAt:x.paidAt||{toMillis:()=>Date.now(),toDate:()=>new Date()},paidLedger:id}:x);
+        printSlip(id,sum,d.attPay); } }
     else if(d.attPart){ // part of the pay now; the rest later
       const c=d.attPart, owed=duties.filter(x=>x.crewId===c && !x.paidAt).reduce((t,x)=>t+(x.rate||0),0)-staffPays.filter(x=>x.crewId===c).reduce((t,x)=>t+x.amount,0);
       const name=crew.find(x=>x.id===c)?.name||duties.find(x=>x.crewId===c)?.name||"";
