@@ -1241,10 +1241,10 @@ function renderAttendance(){
   ${sec("duties",`Duties (${inP.length})${attStaff?` · ${esc(staffOpts.find(o=>o.id===attStaff)?.name||"")}`:""}`,`
     <div class="tablewrap"><table class="orders"><thead><tr><th>Date</th><th>Staff</th><th>Time in</th><th>Time out</th><th class="n">Hours</th><th class="n">Pay</th><th></th></tr></thead><tbody>
     ${inP.map(d=>{ const a=dms(d.inAt), b=dms(d.outAt);
-      return `<tr><td>${a?esc(new Date(a).toLocaleDateString("en-PH",{weekday:"short",month:"short",day:"numeric"})):""}${a!=null&&a<p.from?`<div class="muted" style="font-size:.8rem">From ${esc(halfMonth(new Date(a)).label)}${d.paidAt?"":", not paid"}</div>`:""}</td><td>${esc(d.name)}</td><td>${esc(hmOf(a))}</td>
-      <td>${b?esc(hmOf(b))+(b-a>86400000?` <span class="muted">(${esc(new Date(b).toLocaleDateString("en-PH",{month:"short",day:"numeric"}))})</span>`:""):d.byOwner?`<span class="muted">No time out</span>`:`<span class="pill work">On duty</span>`}${d.byOwner?` <span class="muted">(added by owner)</span>`:d.outByName==="Owner"?` <span class="muted">(set by owner)</span>`:""}</td>
-      <td class="n">${a&&b?((b-a)/3600000).toFixed(1):""}</td><td class="n">${peso(d.rate||0)}${d.paidAt?` <span class="pill go">Paid</span>`:""}</td>
-      <td><div class="btnrow">${b?"":`<button class="btn ghost small" type="button" data-att-out="${esc(d.id)}">Set time out</button>`}<button class="btn ghost small" type="button" data-att-del="${esc(d.id)}">Delete</button></div></td></tr>`; }).join("")
+      return `<tr><td>${a?esc(new Date(a).toLocaleDateString("en-PH",{weekday:"short",month:"short",day:"numeric"})):""}${a!=null&&a<p.from?`<div class="muted" style="font-size:.8rem">From ${esc(halfMonth(new Date(a)).label)}${d.paidAt?"":", not paid"}</div>`:""}</td><td>${esc(d.name)}</td><td>${d.byOwner?"":esc(hmOf(a))}</td>
+      <td>${d.byOwner?`<span class="muted">Added by owner</span>`:b?esc(hmOf(b))+(b-a>86400000?` <span class="muted">(${esc(new Date(b).toLocaleDateString("en-PH",{month:"short",day:"numeric"}))})</span>`:""):d.byOwner?`<span class="muted">No time out</span>`:`<span class="pill work">On duty</span>`}${d.byOwner?"":d.outByName==="Owner"?` <span class="muted">(set by owner)</span>`:""}</td>
+      <td class="n">${a&&b&&!d.byOwner?((b-a)/3600000).toFixed(1):""}</td><td class="n">${peso(d.rate||0)}${d.paidAt?` <span class="pill go">Paid</span>`:""}</td>
+      <td><div class="btnrow">${b||d.byOwner?"":`<button class="btn ghost small" type="button" data-att-out="${esc(d.id)}">Set time out</button>`}<button class="btn ghost small" type="button" data-att-del="${esc(d.id)}">Delete</button></div></td></tr>`; }).join("")
       ||`<tr><td colspan="7" class="muted">None.</td></tr>`}</tbody></table></div>
 `,attOpen.has("duties")||!!attStaff)}
   ${crew.length?sec("record","+ Record a duty",`
@@ -1254,8 +1254,6 @@ function renderAttendance(){
         <label class="f" for="du-crew">Staff<select id="du-crew" style="width:auto">${crew.map(c=>`<option value="${esc(c.id)}"${c.id===attStaff?" selected":""}>${esc(c.name)} (${peso(c.rate)})</option>`).join("")}</select></label>
         <label class="f" for="du-date">Date<input type="date" id="du-date" value="${todayStr()}" max="${todayStr()}"></label>
         <label class="f" for="du-to">To date <small class="muted">(optional)</small><input type="date" id="du-to" max="${todayStr()}"></label>
-        <label class="f" for="du-in">Time in<input type="time" id="du-in" value="05:00"></label>
-        <label class="f" for="du-out">Time out <small class="muted">(optional)</small><input type="time" id="du-out" value="17:00"></label>
         <label class="f" for="du-rate">Pay (₱) <small class="muted">(blank: their pay)</small><input type="number" id="du-rate" inputmode="numeric" min="0" step="1" style="width:120px"></label>
         <button class="btn" type="submit">Record duty</button></div></form>`,attOpen.has("record")):""}
   ${sec("staff",`Staff, pay and QR cards (${crew.length})`,`
@@ -1321,7 +1319,7 @@ function slipBody(list,payId,paidNow){
   return `<div class="slip"><h3>${esc(list[0].name)}</h3>
     <div class="muted">Paid ${paidAt?esc(new Date(paidAt).toLocaleDateString("en-PH",{dateStyle:"medium"})):""} · ${`${list.length} dut${list.length===1?"y":"ies"}`} · ${esc(dayOf(dms(list[0].inAt)))}${list.length>1?" – "+esc(dayOf(dms(list[list.length-1].inAt))):""}</div>
     <table><thead><tr><th>Date</th><th>Time in</th><th>Time out</th><th class="n">Hours</th><th class="n">Pay</th></tr></thead><tbody>
-    ${list.map(d=>{ const a=dms(d.inAt), b=dms(d.outAt); return `<tr><td>${esc(dayOf(a))}</td><td>${esc(hmOf(a))}</td><td>${b?esc(hmOf(b)):"—"}</td><td class="n">${a&&b?((b-a)/3600000).toFixed(1):""}</td><td class="n">${peso(d.rate||0)}</td></tr>`; }).join("")}
+    ${list.map(d=>{ const a=dms(d.inAt), b=dms(d.outAt); return `<tr><td>${esc(dayOf(a))}</td><td>${d.byOwner?"—":esc(hmOf(a))}</td><td>${d.byOwner||!b?"—":esc(hmOf(b))}</td><td class="n">${a&&b&&!d.byOwner?((b-a)/3600000).toFixed(1):""}</td><td class="n">${peso(d.rate||0)}</td></tr>`; }).join("")}
     <tr class="tot"><td colspan="4">Total pay</td><td class="n">${peso(total)}</td></tr>
     ${before?`<tr><td colspan="4">Paid before (part payments)</td><td class="n">${peso(before)}</td></tr><tr class="tot"><td colspan="4">Paid now</td><td class="n">${peso(now)}</td></tr>`:""}
     </tbody></table>
@@ -1387,9 +1385,9 @@ $("#view").addEventListener("submit",async e=>{
   }
   if(f.id==="dutyForm"){
     e.preventDefault();
-    const c=crew.find(x=>x.id===$("#du-crew").value), date=$("#du-date").value, tin=$("#du-in").value, tout=$("#du-out").value, rv=$("#du-rate").value;
+    const c=crew.find(x=>x.id===$("#du-crew").value), date=$("#du-date").value, tin="00:00", tout="", rv=$("#du-rate").value;
     if(!c){ attMsg="Pick the staff member."; return render(true); }
-    if(!date||!tin){ attMsg="Pick the date and the time in."; return render(true); }
+    if(!date){ attMsg="Pick the date."; return render(true); }
     const rate=rv===""?c.rate:Math.floor(Number(rv));
     if(!(rate>=0&&rate<100000)){ attMsg="Type the pay in pesos."; return render(true); }
     const to=$("#du-to").value, off=[]; // (no days off to skip: every day in the range)
@@ -1402,9 +1400,9 @@ $("#view").addEventListener("submit",async e=>{
     let list=[], note="";
     if(!to || to===date){
       const x=dutyOn(date);
-      if(x.a>new Date()||(x.b&&x.b>new Date())){ attMsg="The time in and time out can't be later than now."; return render(true); }
+      if(x.a>new Date()||(x.b&&x.b>new Date())){ attMsg="The date can't be later than today."; return render(true); }
       const dup=duties.find(d=>d.crewId===c.id && sameDate(dms(d.inAt),+x.a));
-      if(dup && !confirm(`${c.name} already has a duty on ${short(x.a)} (time in ${hmOf(dms(dup.inAt))}). Record another one? It's paid as another duty.`)) return;
+      if(dup && !confirm(`${c.name} already has a duty on ${short(x.a)}. Record another one? It's paid as another duty.`)) return;
       list=[x];
     } else {
       if(to<date){ attMsg="To date must be after Date."; return render(true); }
@@ -1421,7 +1419,7 @@ $("#view").addEventListener("submit",async e=>{
       }
       if(!list.length){ attMsg=`Nothing to record: every day from ${esc(short(new Date(date+"T00:00")))} to ${esc(short(new Date(to+"T00:00")))} is a day off or already has a duty.`; return render(true); }
       note=[skipOff?`${skipOff} day${skipOff===1?"":"s"} off skipped`:"",skipHad?`${skipHad} day${skipHad===1?" that already has":"s that already have"} a duty skipped`:"",noOut?"today without a time out (not finished yet)":""].filter(Boolean).join(", ");
-      if(!confirm(`Record ${list.length} dut${list.length===1?"y":"ies"} for ${c.name} (${short(list[0].a)} – ${short(list[list.length-1].a)}), ${tin}${tout?"–"+tout:""}, ${peso(rate)} each = ${peso(rate*list.length)}?${note?`
+      if(!confirm(`Record ${list.length} dut${list.length===1?"y":"ies"} for ${c.name} (${short(list[0].a)} – ${short(list[list.length-1].a)}), ${peso(rate)} each = ${peso(rate*list.length)}?${note?`
 
 ${note[0].toUpperCase()+note.slice(1)}.`:""}`)) return;
     }
