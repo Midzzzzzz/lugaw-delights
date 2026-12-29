@@ -2422,7 +2422,9 @@ function shiftMoney(x){
   // worked out when the shift is closed (an open shift shows its sales so far only)
   if(sales==null || !x.closedAt) return {sales,fixed:null,save:null,out,final:null,open:!x.closedAt};
   const save=Math.round(Math.max(0,sales-fixed-out)*SAVE_PCT/100); // 25% of what's left after the fixed expenses and pay out
-  return {sales,fixed,save,out,final:sales-fixed-out-save};
+  // where the savings come from: Foodpanda / Grab first, then GCash, then cash (the cash is kept for the stocks)
+  const pl=o?o.money.platform:0, gc=o?o.money.gcash:0, sP=Math.min(save,pl), sG=Math.min(save-sP,gc), sC=save-sP-sG;
+  return {sales,fixed,save,out,final:sales-fixed-out-save,from:{platform:sP,gcash:sG,cash:sC}};
 }
 const minus=n=>peso(n||0), signed=n=>n<0?"− "+peso(-n):peso(n);
 // ---------- Shifts report (print or save as PDF) ----------
@@ -2523,11 +2525,12 @@ function shiftsCard(full){
     ${shiftsErr?`<div class="flag">${esc(shiftsErr)}</div>`:""}
     <div class="tablewrap"><table class="orders shiftlist"><thead><tr><th>Opened</th><th>Closed</th><th class="n">Sales</th><th class="n">Pay out</th><th class="n">Fixed expenses</th><th class="n">${SAVE_PCT}% savings</th><th class="n">Market fund</th></tr></thead>
     <tbody>${items.map(({x,v,ex})=>ex?exRow(ex):`<tr class="row" data-shopen="${esc(x.id)}"><td>${t(x.openedAt)}</td><td>${x.closedAt?t(x.closedAt):`<span class="pill go">Open now</span>`}</td>
-      <td class="n">${v.sales==null?"—":peso(v.sales)}</td><td class="n">${minus(v.out)}</td><td class="n">${v.fixed==null?"—":minus(v.fixed)}</td><td class="n">${v.save==null?"—":minus(v.save)}</td>
+      <td class="n">${v.sales==null?"—":peso(v.sales)}</td><td class="n">${minus(v.out)}</td><td class="n">${v.fixed==null?"—":minus(v.fixed)}</td><td class="n">${v.save==null?"—":minus(v.save)+(v.save?`<div class="muted" style="font-size:.75rem;font-weight:400;white-space:nowrap">${[["Foodpanda","platform"],["GCash","gcash"],["Cash","cash"]].filter(([,k])=>v.from[k]).map(([l,k])=>`${l} ${peso(v.from[k])}`).join(" · ")}</div>`:"")}</td>
       <td class="n"><b>${v.final==null?"—":signed(v.final)}</b></td></tr>
       ${shiftOpen===x.id?`<tr class="detail"><td colspan="7">${detail(x)}</td></tr>`:""}`).join("")||`<tr><td colspan="7" class="muted">No shifts yet. Sellers open one on the seller dashboard.</td></tr>`}</tbody>
     ${rows.length?`<tfoot><tr style="font-weight:800;border-top:2px solid var(--line)"><td colspan="2">Total (${plural(closed,"closed shift")})</td>
-      <td class="n">${peso(sum("sales"))}</td><td class="n">${minus(sum("out"))}</td><td class="n">${minus(sum("fixed"))}</td><td class="n">${minus(sum("save"))}</td>
+      <td class="n">${peso(sum("sales"))}</td><td class="n">${minus(sum("out"))}</td><td class="n">${minus(sum("fixed"))}</td><td class="n">${minus(sum("save"))}${(()=>{ const f=k=>rows.reduce((a,r)=>a+(r.v.final==null?0:r.v.from[k]),0);
+        return sum("save")?`<div class="muted" style="font-size:.75rem;font-weight:400;white-space:nowrap">Foodpanda ${peso(f("platform"))} · GCash ${peso(f("gcash"))} · Cash ${peso(f("cash"))}</div>`:""; })()}</td>
       <td class="n" style="color:var(--brand-deep)">${signed(sum("final"))}</td></tr></tfoot>`:""}</table></div></div>`;
 }
 // ---------- Accounts → Fund ----------
@@ -2539,7 +2542,7 @@ const fundOf=e=>e.fund==="savings"?"savings":"bills";
 function fundRows(){
   const t=v=>v?.toDate?.()?.toLocaleString("en-PH",{month:"short",day:"numeric",hour:"numeric",minute:"2-digit"})||"";
   const shifts=allShifts.filter(x=>x.closedAt&&sinceStart(x)).map(x=>{ const v=shiftMoney({...x,summary:liveSummary(x),overview:shiftOverview(x)});
-    return v.final==null?null:{kind:"shift",at:x.closedAt.toMillis(),date:ymd(businessDate(x.closedAt.toDate())),label:`Shift ${t(x.openedAt)} – ${t(x.closedAt)}`,bills:v.fixed,savings:v.save}; }).filter(Boolean);
+    return v.final==null?null:{kind:"shift",at:x.closedAt.toMillis(),date:ymd(businessDate(x.closedAt.toDate())),label:`Shift ${t(x.openedAt)} – ${t(x.closedAt)}`,bills:v.fixed,savings:v.save,from:v.from}; }).filter(Boolean);
   const spent=ledger.filter(e=>e.type==="expense"&&e.fund!=="record"&&e.date>=SAVREC_FROM).map(e=>({kind:"expense",id:e.id,at:new Date(e.date+"T12:00").getTime()+(e.createdAt?.toMillis?.()||0)%43200000,date:e.date,
     label:`${e.category||"Expense"}${e.note?" · "+e.note:""}`,old:!e.fund,[fundOf(e)]:-e.amount}));
   return [...shifts,...spent].sort((a,b)=>b.at-a.at);
@@ -2553,7 +2556,8 @@ function renderFunds(){
   <div class="card fundbar" style="margin-top:12px">
     <div><b>${bal(sum("bills")+sum("savings"))}</b><span>Money left</span></div>
     <div><b>${bal(sum("bills"))}</b><span>Fixed expenses</span><small>set aside ${peso(inSum("bills",1))} · spent ${peso(-inSum("bills",-1))}</small></div>
-    <div><b>${bal(sum("savings"))}</b><span>${SAVE_PCT}% savings</span><small>set aside ${peso(inSum("savings",1))} · spent ${peso(-inSum("savings",-1))}</small></div>
+    <div><b>${bal(sum("savings"))}</b><span>${SAVE_PCT}% savings</span><small>set aside ${peso(inSum("savings",1))} · spent ${peso(-inSum("savings",-1))}</small>
+      <small>${(()=>{ const f=k=>rows.reduce((a,r)=>a+(r.from?.[k]||0),0); return `from Foodpanda ${peso(f("platform"))} · GCash ${peso(f("gcash"))} · cash ${peso(f("cash"))}`; })()}</small></div>
     <button class="btn small${fundOpen?" ghost":""}" type="button" data-fund-add aria-expanded="${fundOpen}">${fundOpen?"Close":"+ Add expense"}</button>
   </div>
   ${fundOpen?`<form class="card" id="fundExp" novalidate style="margin-top:8px;display:grid;gap:10px;max-width:620px">
