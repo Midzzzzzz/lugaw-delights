@@ -203,7 +203,7 @@ $("#create").onclick=async()=>{ lerr();
 
 function start(){
   subs.push(onSnapshot(doc(db,"savingsSplit","offset"), s=>{ splitOffset=s.exists()?s.data():null; if(tab==="savings") render(); }, ()=>{}));
-  subs.push(onSnapshot(doc(db,"bizCosts","main"), s=>{ bizCosts=s.exists()?s.data():null; costsLoaded=true; scheduleAutoSave(); publishShiftMoney(); if(tab==="profit") render(); }, ()=>{ costsLoaded=true; }));
+  subs.push(onSnapshot(doc(db,"bizCosts","main"), s=>{ bizCosts=s.exists()?s.data():null; costsLoaded=true; scheduleAutoSave(); publishShiftMoney(); if(tab==="profit"||tab==="costing") render(); }, ()=>{ costsLoaded=true; }));
   subs.push(onSnapshot(doc(db,"shiftMoney","main"), s=>{ shiftMoneyDoc=s.exists()?s.data():{}; publishShiftMoney(); }, ()=>{}));
   subs.push(onSnapshot(query(collection(db,"staffPays"),where("applied","==",false)), s=>{ staffPays=s.docs.map(d=>({id:d.id,...d.data()})); if(tab==="attendance") render(); }, ()=>{}));
   // Staff attendance: the staff list and the duties of the last year (pay is per duty)
@@ -2020,8 +2020,9 @@ function costState(){
 }
 const perUnit=g=>g&&g.qty>0&&g.price>=0?g.price/g.qty:0;
 const centavo=n=>"₱"+(Math.round(n*100)/100).toLocaleString("en-PH",{minimumFractionDigits:2,maximumFractionDigits:2});
-// gas, staff pay… a day, shared by the servings sold a day: added to every serving
-const overDay=st=>(st.over||[]).reduce((t,x)=>t+(Number(x.price)||0),0);
+// the fixed expenses a day (Shop settings) plus other costs a day (e.g. staff pay), shared by the
+// servings sold a day: added to every serving
+const overDay=st=>fixedDay()+(st.over||[]).reduce((t,x)=>t+(Number(x.price)||0),0);
 const overServing=st=>Number(st.servings)>0?overDay(st)/Number(st.servings):0;
 function itemCost(st,id){ return (st.uses[id]||[]).reduce((t,u)=>t+(Number(u.q)||0)*perUnit(st.ings.find(g=>g.id===u.g)),0)+overServing(st); }
 const BOX=10; // the takeout box, added to both prices
@@ -2047,15 +2048,16 @@ function renderCosting(){
       ${!st.ings.length&&ingList().length?`<button class="btn ghost small" type="button" data-cact="ingcopy">Start with the Inventory list</button>`:""}</div>
   </section>
   <section class="card" style="margin-top:12px">
-    <h2 style="color:var(--brand-deep)">Gas & staff</h2>
-    <p class="muted" style="margin:4px 0 8px;font-size:.85rem">What you spend <b>a day</b> on gas, staff pay and the like. It's shared by the servings you sell a day and added to the cost of every item.</p>
+    <h2 style="color:var(--brand-deep)">Daily costs</h2>
+    <p class="muted" style="margin:4px 0 8px;font-size:.85rem">The fixed expenses from <b>Shop settings</b> come in by themselves. Add what isn't there, like staff pay a day. All of it is shared by the servings you sell a day and added to the cost of every item.</p>
     <div class="tablewrap"><table class="inv"><thead><tr><th>Cost</th><th class="n">A day (₱)</th><th></th></tr></thead><tbody>
-    ${st.over.map((x,i)=>`<tr><td><input data-cover="${i}" data-f="name" value="${esc(x.name)}" maxlength="60" placeholder="e.g. Gas" aria-label="Cost" style="width:100%;text-align:left"></td>
+    ${fixedList().map(f=>`<tr><td>${esc(f.name||"Expense")} <span class="muted" style="font-size:.8rem">· Shop settings, ${peso(f.amount)} ${f.per==="week"?"a week":f.per==="days"?`every ${f.days||1} days`:"a month"}</span></td><td class="n">${centavo(fixedPerDay(f))}</td><td></td></tr>`).join("")}
+    ${st.over.map((x,i)=>`${fixedList().some(f=>String(f.name||"").trim().toLowerCase()===String(x.name||"").trim().toLowerCase())?`<tr><td colspan="3"><div class="flag" style="margin:0">${esc(x.name)} is already in the fixed expenses. Remove it here so it isn't counted twice.</div></td></tr>`:""}<tr><td><input data-cover="${i}" data-f="name" value="${esc(x.name)}" maxlength="60" placeholder="e.g. Staff pay" aria-label="Cost" style="width:100%;text-align:left"></td>
       <td class="n"><input type="number" inputmode="decimal" min="0" step="any" data-cover="${i}" data-f="price" value="${esc(x.price??"")}" aria-label="A day" style="width:100px"></td>
       <td><button class="btn ghost small" type="button" data-cact="overdel" data-i="${i}" aria-label="Remove ${esc(x.name)}">✕</button></td></tr>`).join("")
-      ||`<tr><td colspan="3" class="muted">Nothing yet.</td></tr>`}</tbody></table></div>
+      ||(fixedList().length?"":`<tr><td colspan="3" class="muted">No fixed expenses in Shop settings yet.</td></tr>`)}</tbody></table></div>
     <div class="btnrow" style="margin-top:8px;align-items:center"><button class="btn ghost small" type="button" data-cact="overadd">+ Add a cost</button>
-      ${st.over.length?"":`<button class="btn ghost small" type="button" data-cact="overstart">Add gas and staff pay</button>`}</div>
+      ${st.over.length?"":`<button class="btn ghost small" type="button" data-cact="overstart">Add staff pay</button>`}</div>
     <div class="btnrow" style="margin-top:8px;align-items:center">
       <label class="f" style="flex-direction:row;align-items:center;gap:6px">Servings sold a day<input type="number" inputmode="numeric" min="0" step="1" data-cserv value="${esc(st.servings)}" aria-label="Servings sold a day" style="width:90px"></label>
       <span id="overLine">${overLine(st)}</span></div>
@@ -2063,7 +2065,7 @@ function renderCosting(){
   <section class="card" style="margin-top:12px">
     <div class="toolbar" style="justify-content:space-between"><h2 style="color:var(--brand-deep)">Menu costing</h2>
       <label class="f" style="flex-direction:row;align-items:center;gap:6px">Earning<input type="number" inputmode="numeric" min="1" max="90" step="1" data-cmargin value="${m}" aria-label="Earning in percent of the price" style="width:70px">% of the price</label></div>
-    <p class="muted" style="margin:4px 0 8px;font-size:.85rem">Tap an item and add what one serving uses. The cost includes gas & staff. <b>Price for ${m}%</b>: the cost is ${100-m}% of it, the earning ${m}%. <b>Foodpanda</b>: that price + 30%. Both include ₱${BOX} for the takeout box.</p>
+    <p class="muted" style="margin:4px 0 8px;font-size:.85rem">Tap an item and add what one serving uses. The cost includes the daily costs. <b>Price for ${m}%</b>: the cost is ${100-m}% of it, the earning ${m}%. <b>Foodpanda</b>: that price + 30%. Both include ₱${BOX} for the takeout box.</p>
     <div class="cats2">${secs.map((x,i)=>`<button class="chip ${x===c?"on":""}" type="button" data-cact="cat" data-i="${i}">${esc(x.name)}</button>`).join("")}</div>
     ${c?`<div class="tablewrap" style="margin-top:8px"><table class="orders"><thead><tr><th>Item</th><th class="n">Cost</th><th class="n">Price now</th><th class="n">Earning now</th><th class="n">Price for ${m}%</th><th class="n">Foodpanda (+30%)</th></tr></thead><tbody>
     ${(c.items||[]).map(it=>{ const cost=itemCost(st,it.id), has=(st.uses[it.id]||[]).length, earn=it.price-cost, pct=it.price>0?Math.round(earn/it.price*100):0, open=costOpen===it.id;
@@ -2127,7 +2129,7 @@ $("#view").addEventListener("click",async e=>{ if(tab!=="costing") return;
   if(a==="ingdel"){ if(b.dataset.sure!=="1"){ b.dataset.sure="1"; b.textContent="Remove?"; return; }
     const id=st.ings[+b.dataset.i].id; st.ings.splice(+b.dataset.i,1); Object.keys(st.uses).forEach(k=>{ st.uses[k]=st.uses[k].filter(u=>u.g!==id); }); costChanged(); return render(true); }
   if(a==="overadd"){ st.over.push({id:"o"+Date.now().toString(36),name:"",price:""}); costChanged(); render(true); const r=document.querySelectorAll('[data-cover][data-f="name"]'); r[r.length-1]?.focus(); return; }
-  if(a==="overstart"){ const t=Date.now().toString(36); st.over.push({id:"o"+t+"a",name:"Gas",price:""},{id:"o"+t+"b",name:"Staff pay",price:""}); costChanged(); return render(true); }
+  if(a==="overstart"){ const t=Date.now().toString(36); st.over.push({id:"o"+t+"b",name:"Staff pay",price:""}); costChanged(); return render(true); }
   if(a==="overdel"){ if(b.dataset.sure!=="1"){ b.dataset.sure="1"; b.textContent="Remove?"; return; } st.over.splice(+b.dataset.i,1); costChanged(); return render(true); }
   if(a==="useadd"){ const l=st.uses[b.dataset.id]||(st.uses[b.dataset.id]=[]); const g=st.ings.find(x=>!l.some(u=>u.g===x.id))||st.ings[0]; l.push({g:g.id,q:1}); costChanged(); return render(true); }
   if(a==="usedel"){ st.uses[b.dataset.id].splice(+b.dataset.ui,1); costChanged(); return render(true); }
