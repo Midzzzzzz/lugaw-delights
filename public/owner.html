@@ -265,7 +265,7 @@ function start(){
     if(tab==="menu"||tab==="inventory") render();
   }, ()=>{}));
   // (menu photos are big: loaded only when the Menu tab is opened, see watchPhotos)
-  subs.push(onSnapshot(doc(db,"costing","main"), s=>{ costDoc=s.exists()?s.data():null; if(!costDirty) costDraft=null; if(tab==="costing") render(); }, ()=>{}));
+  subs.push(onSnapshot(doc(db,"costing","main"), s=>{ costDoc=s.exists()?s.data():null; costLoaded=true; if(tab==="costing" && !costDraft) render(); }, e=>{ costErr="Couldn't load the costing: "+friendlyError(e); if(tab==="costing") render(); }));
   subs.push(onSnapshot(doc(db,"settings","ingredients"), s=>{ ingDoc=s.exists()?s.data():null; if(ingMsg!=="Not saved yet.") ingDraft=null; if(tab==="menu"||tab==="inventory") render(); }, ()=>{}));
   // Stock tracker and refill history
   // Stock counting is off (owner's choice, Dec 16 2026): the inventory isn't used. The sold-out list it
@@ -2013,7 +2013,7 @@ async function saveMenu(b){
 // the earning at today's price and the price for the earning wanted (margin: % of the price) show
 // for every item. Saved in costing/main (owner only): { ings: [{ id, name, unit, qty, price }],
 // uses: { itemId: { ingId: amount } }, margin }.
-let costDoc=null, costDraft=null, costDirty=false, costMsg="", costCat=0, costOpen=null;
+let costLoaded=false, costErr="", costDoc=null, costDraft=null, costDirty=false, costMsg="", costCat=0, costOpen=null;
 function costState(){
   if(!costDraft){ const d=costDoc||{}; costDraft={ings:clone(d.ings||[]),uses:Object.fromEntries(Object.entries(d.uses||{}).map(([k,v])=>[k,Object.entries(v).map(([g,q])=>({g,q}))])),margin:d.margin||50}; costDirty=false; }
   return costDraft;
@@ -2023,6 +2023,8 @@ const centavo=n=>"₱"+(Math.round(n*100)/100).toLocaleString("en-PH",{minimumFr
 function itemCost(st,id){ return (st.uses[id]||[]).reduce((t,u)=>t+(Number(u.q)||0)*perUnit(st.ings.find(g=>g.id===u.g)),0); }
 const priceFor=(cost,m)=>Math.ceil(cost/(1-m/100)); // the price where the earning is m% of the price
 function renderCosting(){
+  // nothing is shown (or saved) before the saved costing has loaded, so it can't be replaced by an empty one
+  if(!costLoaded){ $("#view").innerHTML=`<section class="card" style="margin-top:12px">${costErr?`<div class="flag">${esc(costErr)}</div>`:`<p class="muted">Loading the costing…</p>`}</section>`; return; }
   const st=costState(), secs=savedMenu(), c=secs[Math.min(costCat,secs.length-1)]||null, m=st.margin;
   const unitOpts=u=>[...new Set([...UNITS,u||"pcs"])].map(x=>`<option${x===(u||"pcs")?" selected":""}>${esc(x)}</option>`).join("");
   $("#view").innerHTML=`<section class="card" style="margin-top:12px">
@@ -2058,12 +2060,27 @@ function renderCosting(){
           <button class="btn ghost small" type="button" data-cact="usedel" data-id="${esc(it.id)}" data-ui="${ui}" aria-label="Remove">✕</button></div>`; }).join("")||`<p class="muted" style="margin:4px 0">Nothing yet.</p>`}
         ${st.ings.length?`<button class="btn ghost small" type="button" data-cact="useadd" data-id="${esc(it.id)}">+ Add ingredient</button>`:`<p class="muted" style="margin:4px 0">Add the ingredient prices above first.</p>`}</td></tr>`:""}`; }).join("")}
     </tbody></table></div>`:`<p class="empty">No menu yet.</p>`}
-    <div class="msave"><button class="btn" type="button" data-cact="save"${costDirty?"":" disabled"}>Save costing</button>
-      <button class="btn ghost small" type="button" data-cact="discard"${costDirty?"":" disabled"}>Discard changes</button>
-      <span id="costMsg" class="muted" style="font-size:.88rem">${esc(costMsg||(costDirty?"You have unsaved changes.":""))}</span></div>
+    <div class="msave"><span id="costMsg" class="muted" style="font-size:.88rem">${esc(costMsg||"Changes save by themselves.")}</span></div>
   </section>`;
 }
-const costChanged=()=>{ costDirty=true; costMsg=""; document.querySelectorAll('[data-cact="save"],[data-cact="discard"]').forEach(b=>b.disabled=false); const m=$("#costMsg"); if(m) m.textContent="You have unsaved changes."; };
+// Every change saves by itself a moment later (and right away when the app is closed or hidden)
+let costTimer=null, costSaving=null;
+const costStatus=t=>{ costMsg=t; const m=$("#costMsg"); if(m) m.textContent=t; };
+const costChanged=()=>{ costDirty=true; costStatus("Saving…"); clearTimeout(costTimer); costTimer=setTimeout(saveCosting,1200); };
+async function saveCosting(){
+  clearTimeout(costTimer); if(!costDraft || !costDirty) return;
+  if(costSaving){ await costSaving.catch(()=>{}); if(!costDirty) return; }
+  const st=costDraft; costDirty=false;
+  // an ingredient with no name yet isn't saved (it stays on the screen until it has one)
+  const ings=st.ings.filter(g=>String(g.name).trim()).map(g=>({id:g.id,name:String(g.name).trim().slice(0,60),unit:g.unit||"pcs",qty:Number(g.qty)||0,price:Number(g.price)||0}));
+  const uses={}; Object.entries(st.uses).forEach(([k,l])=>{ const mp={}; l.forEach(u=>{ if(ings.some(g=>g.id===u.g) && Number(u.q)>0) mp[u.g]=(mp[u.g]||0)+Number(u.q); }); if(Object.keys(mp).length) uses[k]=mp; });
+  costSaving=saved(setDoc(doc(db,"costing","main"),{ings,uses,margin:st.margin,updatedAt:serverTimestamp()}));
+  try{ await costSaving; costDoc={ings,uses,margin:st.margin}; if(!costDirty) costStatus(st.ings.some(g=>!String(g.name).trim())?"Saved (an ingredient with no name isn't saved yet).":"All changes saved."); }
+  catch(x){ costDirty=true; costStatus("Couldn't save: "+friendlyError(x)+". It tries again with your next change."); }
+  finally{ costSaving=null; }
+}
+addEventListener("pagehide",()=>{ if(costDirty) saveCosting(); });
+document.addEventListener("visibilitychange",()=>{ if(document.hidden && costDirty) saveCosting(); });
 $("#view").addEventListener("input",e=>{ if(tab!=="costing") return; const el=e.target, st=costState();
   if(el.dataset.cing!=null){ const g=st.ings[+el.dataset.cing], f=el.dataset.f; g[f]=f==="name"||f==="unit"?el.value:(el.value===""?"":Math.max(0,Number(el.value))); costChanged(); }
   else if(el.dataset.cuse!=null && el.dataset.f==="q"){ st.uses[el.dataset.cuse][+el.dataset.ui].q=el.value===""?"":Math.max(0,Number(el.value)); costChanged(); }
@@ -2087,16 +2104,6 @@ $("#view").addEventListener("click",async e=>{ if(tab!=="costing") return;
     const id=st.ings[+b.dataset.i].id; st.ings.splice(+b.dataset.i,1); Object.keys(st.uses).forEach(k=>{ st.uses[k]=st.uses[k].filter(u=>u.g!==id); }); costChanged(); return render(true); }
   if(a==="useadd"){ const l=st.uses[b.dataset.id]||(st.uses[b.dataset.id]=[]); const g=st.ings.find(x=>!l.some(u=>u.g===x.id))||st.ings[0]; l.push({g:g.id,q:1}); costChanged(); return render(true); }
   if(a==="usedel"){ st.uses[b.dataset.id].splice(+b.dataset.ui,1); costChanged(); return render(true); }
-  if(a==="discard"){ costDraft=null; costDirty=false; costMsg=""; return render(true); }
-  if(a==="save"){
-    if(st.ings.some(g=>!String(g.name).trim())){ costMsg="Every ingredient needs a name."; return render(true); }
-    const ings=st.ings.map(g=>({id:g.id,name:String(g.name).trim().slice(0,60),unit:g.unit||"pcs",qty:Number(g.qty)||0,price:Number(g.price)||0}));
-    const uses={}; Object.entries(st.uses).forEach(([k,l])=>{ const mp={}; l.forEach(u=>{ if(ings.some(g=>g.id===u.g) && Number(u.q)>0) mp[u.g]=(mp[u.g]||0)+Number(u.q); }); if(Object.keys(mp).length) uses[k]=mp; });
-    b.disabled=true; costMsg="Saving…";
-    try{ await saved(setDoc(doc(db,"costing","main"),{ings,uses,margin:st.margin,updatedAt:serverTimestamp()})); costDoc={ings,uses,margin:st.margin}; costDraft=null; costDirty=false; costMsg="Saved."; }
-    catch(x){ costMsg="Couldn't save: "+friendlyError(x); }
-    return render(true);
-  }
 });
 
 // ---------- Inventory (stock tracker) ----------
