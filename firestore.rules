@@ -484,11 +484,8 @@ service cloud.firestore {
     match /costing/{id} {
       allow read: if isAdmin();
       allow write: if isAdmin() && id == 'main'
-        && request.resource.data.keys().hasOnly(['ings', 'uses', 'margin', 'over', 'servings', 'updatedAt'])
+        && request.resource.data.keys().hasOnly(['ings', 'uses', 'margin', 'updatedAt'])
         && request.resource.data.ings is list && request.resource.data.ings.size() <= 300
-        // over: gas, staff pay… a day ([{ id, name, price }]), shared by the servings sold a day
-        && (!('over' in request.resource.data) || (request.resource.data.over is list && request.resource.data.over.size() <= 30))
-        && (!('servings' in request.resource.data) || (request.resource.data.servings is int && request.resource.data.servings >= 0 && request.resource.data.servings <= 100000))
         && request.resource.data.uses is map && request.resource.data.uses.size() <= 400
         && request.resource.data.margin is int && request.resource.data.margin >= 1 && request.resource.data.margin <= 90
         && request.resource.data.updatedAt == request.time;
