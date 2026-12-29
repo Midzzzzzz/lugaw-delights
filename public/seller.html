@@ -1302,7 +1302,7 @@ const openDrawer=()=>btPrint(openDrawerBytes());
 // After a payment is saved: kind "cash" or "gcash" ("" = not paid yet, nothing happens)
 function afterPayment(o,kind){
   if(!kind || !printer()) return;
-  const auto=getPref("lugaw-autoprint",true);
+  const auto=getPref("lugaw-autoprint2",false);
   if(kind==="cash") btPrint(auto?[...openDrawerBytes(),...receiptOf(o)]:openDrawerBytes());
   else if(auto) btPrint(receiptOf(o));
 }
@@ -1321,14 +1321,14 @@ function renderPrinter(){
     ${printerList===null?`<button class="btn small" data-pr="scan">Show paired printers</button>`
       :printerList.length?`<div class="btnrow">${printerList.map(d=>`<button class="btn ${p?.address===d.address?"":"ghost "}small" data-pr="pick" data-addr="${esc(d.address)}" data-name="${esc(d.name)}">${esc(d.name)}${p?.address===d.address?" ✓":""}</button>`).join("")}</div>`
       :`<p class="empty">No paired Bluetooth devices. Pair the printer in the tablet's Bluetooth settings, then tap again.</p><button class="btn small" data-pr="scan">Show paired printers</button>`}
-    <label class="switch" style="margin-top:10px"><input type="checkbox" data-pr="auto"${getPref("lugaw-autoprint",true)?" checked":""}><span>Print a receipt when a payment is saved</span></label>
+    <label class="switch" style="margin-top:10px"><input type="checkbox" data-pr="auto"${getPref("lugaw-autoprint2",false)?" checked":""}><span>Print a receipt when a payment is saved</span></label>
     <div class="btnrow" style="margin-top:10px">${p?`<button class="btn small" data-pr="test">Test print</button><button class="btn ghost small" data-pr="drawer">Open drawer</button>
       <button class="btn ghost small" data-pr="forget">Forget printer</button>`:""}<button class="btn ghost small" data-pr="close">Close</button></div>`;
 }
 if(BT){
   $("#printerBtn").onclick=()=>{ printerOpen=!printerOpen; renderPrinter(); };
   $("#drawerBtn").onclick=async()=>{ const b=$("#drawerBtn"); b.disabled=true; const ok=await openDrawer(); b.disabled=false; b.textContent=ok?"Open drawer":"Printer not reached"; setTimeout(()=>b.textContent="Open drawer",2500); };
-  $("#printerPanel").addEventListener("change",e=>{ if(e.target.dataset.pr==="auto") setPref("lugaw-autoprint",e.target.checked); });
+  $("#printerPanel").addEventListener("change",e=>{ if(e.target.dataset.pr==="auto") setPref("lugaw-autoprint2",e.target.checked); });
   $("#printerPanel").addEventListener("click",async e=>{
     const b=e.target.closest("button[data-pr]"); if(!b) return; const a=b.dataset.pr;
     if(a==="close"){ printerOpen=false; return renderPrinter(); }
