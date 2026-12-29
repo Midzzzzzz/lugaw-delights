@@ -2044,15 +2044,16 @@ function renderCosting(){
   <section class="card" style="margin-top:12px">
     <div class="toolbar" style="justify-content:space-between"><h2 style="color:var(--brand-deep)">Menu costing</h2>
       <label class="f" style="flex-direction:row;align-items:center;gap:6px">Earning<input type="number" inputmode="numeric" min="1" max="90" step="1" data-cmargin value="${m}" aria-label="Earning in percent of the price" style="width:70px">% of the price</label></div>
-    <p class="muted" style="margin:4px 0 8px;font-size:.85rem">Tap an item and add what one serving uses. <b>Price for ${m}%</b>: the cost is ${100-m}% of it, the earning ${m}%.</p>
+    <p class="muted" style="margin:4px 0 8px;font-size:.85rem">Tap an item and add what one serving uses. <b>Price for ${m}%</b>: the cost is ${100-m}% of it, the earning ${m}%. <b>Foodpanda</b>: that price + 30%.</p>
     <div class="cats2">${secs.map((x,i)=>`<button class="chip ${x===c?"on":""}" type="button" data-cact="cat" data-i="${i}">${esc(x.name)}</button>`).join("")}</div>
-    ${c?`<div class="tablewrap" style="margin-top:8px"><table class="orders"><thead><tr><th>Item</th><th class="n">Cost</th><th class="n">Price now</th><th class="n">Earning now</th><th class="n">Price for ${m}%</th></tr></thead><tbody>
+    ${c?`<div class="tablewrap" style="margin-top:8px"><table class="orders"><thead><tr><th>Item</th><th class="n">Cost</th><th class="n">Price now</th><th class="n">Earning now</th><th class="n">Price for ${m}%</th><th class="n">Foodpanda (+30%)</th></tr></thead><tbody>
     ${(c.items||[]).map(it=>{ const cost=itemCost(st,it.id), has=(st.uses[it.id]||[]).length, earn=it.price-cost, pct=it.price>0?Math.round(earn/it.price*100):0, open=costOpen===it.id;
       return `<tr data-cact="open" data-id="${esc(it.id)}" style="cursor:pointer"><td><b>${esc(it.name)}</b>${has?"":` <span class="muted" style="font-size:.8rem">· tap to add</span>`}</td>
         <td class="n">${has?centavo(cost):"—"}</td><td class="n">${peso(it.price)}</td>
         <td class="n">${has?`<span style="color:${pct>=m?"var(--ok)":"var(--brand-deep)"};font-weight:700">${earn<0?"− ":""}${centavo(Math.abs(earn))} (${pct}%)</span>`:"—"}</td>
-        <td class="n">${has?`<b>${peso(priceFor(cost,m))}</b>`:"—"}</td></tr>
-      ${open?`<tr><td colspan="5" style="background:var(--sunk,#f6f2ea)">
+        <td class="n">${has?`<b>${peso(priceFor(cost,m))}</b>`:"—"}</td>
+        <td class="n">${has?`<b>${peso(Math.ceil(priceFor(cost,m)*1.3))}</b>`:"—"}</td></tr>
+      ${open?`<tr><td colspan="6" style="background:var(--sunk,#f6f2ea)">
         ${(st.uses[it.id]||[]).map((u,ui)=>{ const g=st.ings.find(x=>x.id===u.g); return `<div class="btnrow" style="align-items:center;margin:4px 0">
           <select data-cuse="${esc(it.id)}" data-ui="${ui}" data-f="g" aria-label="Ingredient" style="width:auto">${g?"":`<option value="${esc(u.g)}" selected>Removed ingredient</option>`}${st.ings.map(x=>`<option value="${esc(x.id)}"${x.id===u.g?" selected":""}>${esc(x.name||"Unnamed")}</option>`).join("")}</select>
           <input type="number" inputmode="decimal" min="0" step="any" data-cuse="${esc(it.id)}" data-ui="${ui}" data-f="q" value="${esc(u.q)}" aria-label="Amount one serving uses" style="width:90px">
