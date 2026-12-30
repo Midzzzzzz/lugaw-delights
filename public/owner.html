@@ -2486,6 +2486,7 @@ $("#view").addEventListener("click",e=>{ if(!e.target.closest("[data-shprint]"))
 });
 // Every shift in one list: its sales (Foodpanda, GCash, cash), pay out, fixed expenses, savings and market
 // fund, with the expenses among them and Print / PDF. A tap on a shift shows its details.
+// The fixed expenses savings and the 25% savings show only on the Total row, by where they come from.
 function shiftsCard(){
   watchShiftOrders();
   const shown=allShifts.filter(sinceStart).map(x=>({...x,saved:x.summary,summary:liveSummary(x),overview:shiftOverview(x)}));
@@ -2520,7 +2521,7 @@ function shiftsCard(){
   // the expenses taken from the two funds, among the shifts by date
   const items=[...rows.map(r=>({at:r.x.closedAt?.toMillis?.()??Infinity,...r})),...fundRows().filter(r=>r.kind==="expense").map(ex=>({at:ex.at,ex}))].sort((a,b)=>b.at===a.at?0:b.at-a.at);
   const exRow=ex=>`<tr><td colspan="4"><span class="pill work">Expense</span> ${esc(ex.label)} <small class="muted">· ${esc(new Date(ex.date+"T00:00").toLocaleDateString("en-PH",{month:"short",day:"numeric"}))}</small></td>
-      <td class="n"${ex.bills?` data-l="From fixed expenses savings"`:""}>${ex.bills?minus(-ex.bills):""}</td><td class="n"${ex.savings?` data-l="From savings"`:""}>${ex.savings?minus(-ex.savings):""}</td><td class="n">${delBtn(ex.id)}</td></tr>`;
+      <td class="n"${ex.bills?` data-l="From fixed expenses savings"`:""}>${ex.bills?signed(ex.bills):""}</td><td class="n"${ex.savings?` data-l="From savings"`:""}>${ex.savings?signed(ex.savings):""}</td><td class="n">${delBtn(ex.id)}</td></tr>`;
   return `<div class="card" style="margin-top:12px">
     <div class="toolbar" style="justify-content:space-between"><h2 style="color:var(--brand-deep)">Shifts</h2>
       ${allShifts.length?`<button class="btn small" type="button" data-shprint>Print / PDF</button>`:""}</div>
@@ -2528,7 +2529,7 @@ function shiftsCard(){
     ${shiftsErr?`<div class="flag">${esc(shiftsErr)}</div>`:""}
     <div class="tablewrap"><table class="orders shiftlist acct"><thead><tr><th>Opened</th><th>Closed</th><th class="n">Sales</th><th class="n">Pay out</th><th class="n">Fixed expenses savings</th><th class="n">${SAVE_PCT}% savings</th><th class="n">Market fund</th></tr></thead>
     <tbody>${items.map(({x,v,ex})=>ex?exRow(ex):`<tr class="row" data-shopen="${esc(x.id)}"><td data-l="Opened">${t(x.openedAt)}</td><td data-l="Closed">${x.closedAt?t(x.closedAt):`<span class="pill go">Open now</span>`}</td>
-      <td class="n" data-l="Sales">${v.sales==null?"—":peso(v.sales)+srcLine(x.overview?.money)}</td><td class="n" data-l="Pay out">${minus(v.out)}</td><td class="n" data-l="Fixed expenses savings">${v.fixed==null?"—":minus(v.fixed)}</td><td class="n" data-l="${SAVE_PCT}% savings">${v.save==null?"—":minus(v.save)}</td>
+      <td class="n" data-l="Sales">${v.sales==null?"—":peso(v.sales)+srcLine(x.overview?.money)}</td><td class="n" data-l="Pay out">${minus(v.out)}</td><td class="n"></td><td class="n"></td>
       <td class="n" data-l="Market fund"><b>${v.final==null?"—":signed(v.final)}</b>${v.final==null?"":srcLine(v.finalFrom)}</td></tr>
       ${shiftOpen===x.id?`<tr class="detail"><td colspan="7">${detail(x)}</td></tr>`:""}`).join("")||`<tr><td colspan="7" class="muted">No shifts yet. Sellers open one on the seller dashboard.</td></tr>`}</tbody>
     ${rows.length?`<tfoot><tr style="font-weight:800;border-top:2px solid var(--line)"><td colspan="2">Total (${plural(closed,"closed shift")})</td>
@@ -2546,7 +2547,7 @@ const fundOf=e=>e.fund==="savings"?"savings":"bills";
 function fundRows(){
   const t=v=>v?.toDate?.()?.toLocaleString("en-PH",{month:"short",day:"numeric",hour:"numeric",minute:"2-digit"})||"";
   const shifts=allShifts.filter(x=>x.closedAt&&sinceStart(x)).map(x=>{ const v=shiftMoney({...x,summary:liveSummary(x),overview:shiftOverview(x)});
-    return v.final==null?null:{kind:"shift",at:x.closedAt.toMillis(),date:ymd(businessDate(x.closedAt.toDate())),label:`Shift ${t(x.openedAt)} – ${t(x.closedAt)}`,bills:v.fixed,savings:v.save,from:v.from,fixedFrom:v.fixedFrom}; }).filter(Boolean);
+    return v.final==null?null:{kind:"shift",at:x.closedAt.toMillis(),date:ymd(businessDate(x.closedAt.toDate())),label:`Shift ${t(x.openedAt)} – ${t(x.closedAt)}`,bills:v.fixed,savings:v.save}; }).filter(Boolean);
   const spent=ledger.filter(e=>e.type==="expense"&&e.fund!=="record"&&e.date>=SAVREC_FROM).map(e=>({kind:"expense",id:e.id,at:new Date(e.date+"T12:00").getTime()+(e.createdAt?.toMillis?.()||0)%43200000,date:e.date,
     label:`${e.category||"Expense"}${e.note?" · "+e.note:""}`,old:!e.fund,[fundOf(e)]:-e.amount}));
   return [...shifts,...spent].sort((a,b)=>b.at-a.at);
@@ -2554,15 +2555,10 @@ function fundRows(){
 function renderFunds(){
   watchShiftOrders();
   const rows=fundRows(), sum=(k,l=rows)=>l.reduce((a,r)=>a+(r[k]||0),0);
-  const inSum=(k,sign)=>rows.reduce((a,r)=>a+((r[k]||0)*sign>0?r[k]:0),0);
   const bal=n=>n<0?"− "+peso(-n):peso(n);
   $("#view").innerHTML=`${ledgerErr?`<div class="flag" style="margin-top:12px">${esc(ledgerErr)}</div>`:""}
   <div class="card fundbar" style="margin-top:12px">
     <div><b>${bal(sum("bills")+sum("savings"))}</b><span>Money left</span></div>
-    <div><b>${bal(sum("bills"))}</b><span>Fixed expenses savings</span><small>set aside ${peso(inSum("bills",1))} · spent ${peso(-inSum("bills",-1))}</small>
-      <small>${(()=>{ const f=k=>rows.reduce((a,r)=>a+(r.fixedFrom?.[k]||0),0); return `from Foodpanda ${peso(f("platform"))} · GCash ${peso(f("gcash"))} · cash ${signed(f("cash"))}`; })()}</small></div>
-    <div><b>${bal(sum("savings"))}</b><span>${SAVE_PCT}% savings</span><small>set aside ${peso(inSum("savings",1))} · spent ${peso(-inSum("savings",-1))}</small>
-      <small>${(()=>{ const f=k=>rows.reduce((a,r)=>a+(r.from?.[k]||0),0); return `from Foodpanda ${peso(f("platform"))} · GCash ${peso(f("gcash"))} · cash ${peso(f("cash"))}`; })()}</small></div>
     <button class="btn small${fundOpen?" ghost":""}" type="button" data-fund-add aria-expanded="${fundOpen}">${fundOpen?"Close":"+ Add expense"}</button>
   </div>
   ${fundOpen?`<form class="card" id="fundExp" novalidate style="margin-top:8px;display:grid;gap:10px;max-width:620px">
