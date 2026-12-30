@@ -1433,7 +1433,7 @@ $("#view").addEventListener("click",async e=>{
       const parts=staffPays.filter(x=>x.crewId===d.attPay), before=parts.reduce((t,x)=>t+x.amount,0), full=list.reduce((t,x)=>t+(x.rate||0),0), sum=Math.max(0,full-before);
       if(list.length && confirm(`Mark ${list.length} dut${list.length===1?"y":"ies"} of ${list[0].name} as paid (${peso(full)}${before?`, ${peso(before)} already paid: ${peso(sum)} left`:""})?
 
-${peso(sum)} is taken from Accounts → Fixed expenses.`)){ const id=await paySalary(list,parts);
+${peso(sum)} is taken from Accounts → Fixed expenses savings.`)){ const id=await paySalary(list,parts);
         attMsg=`${esc(list[0].name)} is paid ${peso(sum)}. <button class="btn small" type="button" data-att-slipid="${esc(id)}" data-att-crew="${esc(d.attPay)}">Print payslip</button>`;
         duties=duties.map(x=>list.some(y=>y.id===x.id)?{...x,paidAt:x.paidAt||{toMillis:()=>Date.now(),toDate:()=>new Date()},paidLedger:id}:x);
         printSlip(id,sum,d.attPay); } }
@@ -1449,7 +1449,7 @@ ${peso(sum)} is taken from Accounts → Fixed expenses.`)){ const id=await paySa
       bt.set(doc(collection(db,"staffPays")),{crewId:c,name,amount,at:serverTimestamp(),ledgerId:lref.id,applied:false});
       await bt.commit(); attMsg=""; }
     else if(d.attUndo){ const x=staffPays.find(y=>y.id===d.attUndo); if(!x) return;
-      if(confirm(`Undo the ${peso(x.amount)} part payment to ${x.name}? It's put back in the fixed expenses (Accounts).`)){
+      if(confirm(`Undo the ${peso(x.amount)} part payment to ${x.name}? It's put back in the fixed expenses savings (Accounts).`)){
         const bt=writeBatch(db); bt.delete(doc(db,"staffPays",x.id)); bt.delete(doc(db,"ledger",x.ledgerId)); await bt.commit(); attMsg=""; } }
     else if(d.attOldpay!=null){ // duties marked paid before pay was taken from savings
       const old=duties.filter(x=>x.paidAt && !x.paidLedger), sum=old.reduce((t,x)=>t+(x.rate||0),0);
@@ -2439,8 +2439,8 @@ function shiftMoney(x){
   // same way; the market fund is what's left (mostly the cash, for the stocks).
   const left={platform:o?o.money.platform:0,gcash:o?o.money.gcash:0,cash:(o?o.money.cash:sales)-out};
   const take=n=>{ const r={}; ["platform","gcash","cash"].forEach((k,i,a)=>{ const t=i===a.length-1?n:Math.max(0,Math.min(n,left[k])); r[k]=t; left[k]-=t; n-=t; }); return r; };
-  const from=take(save), fixedFrom=take(fixed);
-  return {sales,fixed,save,out,final:sales-fixed-out-save,from,fixedFrom,finalFrom:{...left}};
+  take(save); take(fixed);
+  return {sales,fixed,save,out,final:sales-fixed-out-save,finalFrom:{...left}};
 }
 const minus=n=>peso(n||0), signed=n=>n<0?"− "+peso(-n):peso(n);
 const srcLine=f=>{ const t=[["Foodpanda","platform"],["GCash","gcash"],["Cash","cash"]].filter(([,k])=>f&&f[k]).map(([l,k])=>`<span>${l} ${signed(f[k])}</span>`).join(""); // one to a line (.src)
@@ -2467,8 +2467,8 @@ function shiftsReportHTML(){
     <table><thead>
       <tr class="pagehead"><th colspan="7"><div class="head"><img src="${location.origin}/logo.jpg" alt=""><div><h1>${esc(SHOP.name)}</h1><div>${esc(SHOP.receiptAddress||SHOP.pickupAddress||"")} · ${esc(SHOP.phone||"")}</div></div></div>
         <h2>Money report</h2><div class="muted">${esc(period)} · ${plural(list.length,"shift")} · Printed ${esc(new Date().toLocaleString("en-PH",{dateStyle:"medium",timeStyle:"short"}))}</div>
-        <div class="how">Sales = Cash + GCash + Foodpanda / Grab. Fixed expenses = a day's fixed expenses ÷ ${shiftsPerDay()} shifts, the same for every shift. Savings = ${SAVE_PCT}% of (Sales − pay out − fixed expenses). Market fund = Sales − pay out − fixed expenses − savings: what's left for the stocks. Worked out when each shift is closed.</div></th></tr>
-      <tr><th>Opened</th><th>Closed</th><th class="n">Sales</th><th class="n">Pay out</th><th class="n">Fixed expenses</th><th class="n">${SAVE_PCT}% savings</th><th class="n">Market fund</th></tr></thead><tbody>
+        <div class="how">Sales = Cash + GCash + Foodpanda / Grab. Fixed expenses savings = a day's fixed expenses ÷ ${shiftsPerDay()} shifts, the same for every shift. Savings = ${SAVE_PCT}% of (Sales − pay out − fixed expenses). Market fund = Sales − pay out − fixed expenses − savings: what's left for the stocks. Worked out when each shift is closed.</div></th></tr>
+      <tr><th>Opened</th><th>Closed</th><th class="n">Sales</th><th class="n">Pay out</th><th class="n">Fixed expenses savings</th><th class="n">${SAVE_PCT}% savings</th><th class="n">Market fund</th></tr></thead><tbody>
       ${rows.map(({x,v})=>`<tr><td>${esc(t(x.openedAt))}</td><td>${x.closedAt?esc(t(x.closedAt)):"open now"}</td>
         <td class="n">${v.sales==null?"—":peso(v.sales)}</td><td class="n">${minus(v.out)}</td><td class="n">${v.fixed==null?"—":minus(v.fixed)}</td><td class="n">${v.save==null?"—":minus(v.save)}</td>
         <td class="n b">${v.final==null?"—":signed(v.final)}</td></tr>`).join("")||`<tr><td colspan="7" class="muted">No shifts.</td></tr>`}
@@ -2520,21 +2520,21 @@ function shiftsCard(){
   // the expenses taken from the two funds, among the shifts by date
   const items=[...rows.map(r=>({at:r.x.closedAt?.toMillis?.()??Infinity,...r})),...fundRows().filter(r=>r.kind==="expense").map(ex=>({at:ex.at,ex}))].sort((a,b)=>b.at===a.at?0:b.at-a.at);
   const exRow=ex=>`<tr><td colspan="4"><span class="pill work">Expense</span> ${esc(ex.label)} <small class="muted">· ${esc(new Date(ex.date+"T00:00").toLocaleDateString("en-PH",{month:"short",day:"numeric"}))}</small></td>
-      <td class="n"${ex.bills?` data-l="From fixed expenses"`:""}>${ex.bills?minus(-ex.bills):""}</td><td class="n"${ex.savings?` data-l="From savings"`:""}>${ex.savings?minus(-ex.savings):""}</td><td class="n">${delBtn(ex.id)}</td></tr>`;
+      <td class="n"${ex.bills?` data-l="From fixed expenses savings"`:""}>${ex.bills?minus(-ex.bills):""}</td><td class="n"${ex.savings?` data-l="From savings"`:""}>${ex.savings?minus(-ex.savings):""}</td><td class="n">${delBtn(ex.id)}</td></tr>`;
   return `<div class="card" style="margin-top:12px">
     <div class="toolbar" style="justify-content:space-between"><h2 style="color:var(--brand-deep)">Shifts</h2>
       ${allShifts.length?`<button class="btn small" type="button" data-shprint>Print / PDF</button>`:""}</div>
     ${!costsLoaded||fixedList().length?"":`<div class="flag">No fixed expenses set yet. <button class="btn small" type="button" data-goto="settings">Set fixed expenses</button></div>`}
     ${shiftsErr?`<div class="flag">${esc(shiftsErr)}</div>`:""}
-    <div class="tablewrap"><table class="orders shiftlist acct"><thead><tr><th>Opened</th><th>Closed</th><th class="n">Sales</th><th class="n">Pay out</th><th class="n">Fixed expenses</th><th class="n">${SAVE_PCT}% savings</th><th class="n">Market fund</th></tr></thead>
+    <div class="tablewrap"><table class="orders shiftlist acct"><thead><tr><th>Opened</th><th>Closed</th><th class="n">Sales</th><th class="n">Pay out</th><th class="n">Fixed expenses savings</th><th class="n">${SAVE_PCT}% savings</th><th class="n">Market fund</th></tr></thead>
     <tbody>${items.map(({x,v,ex})=>ex?exRow(ex):`<tr class="row" data-shopen="${esc(x.id)}"><td data-l="Opened">${t(x.openedAt)}</td><td data-l="Closed">${x.closedAt?t(x.closedAt):`<span class="pill go">Open now</span>`}</td>
-      <td class="n" data-l="Sales">${v.sales==null?"—":peso(v.sales)+srcLine(x.overview?.money)}</td><td class="n" data-l="Pay out">${minus(v.out)}</td><td class="n" data-l="Fixed expenses">${v.fixed==null?"—":minus(v.fixed)+srcLine(v.fixedFrom)}</td><td class="n" data-l="${SAVE_PCT}% savings">${v.save==null?"—":minus(v.save)+srcLine(v.from)}</td>
+      <td class="n" data-l="Sales">${v.sales==null?"—":peso(v.sales)+srcLine(x.overview?.money)}</td><td class="n" data-l="Pay out">${minus(v.out)}</td><td class="n" data-l="Fixed expenses savings">${v.fixed==null?"—":minus(v.fixed)}</td><td class="n" data-l="${SAVE_PCT}% savings">${v.save==null?"—":minus(v.save)}</td>
       <td class="n" data-l="Market fund"><b>${v.final==null?"—":signed(v.final)}</b>${v.final==null?"":srcLine(v.finalFrom)}</td></tr>
       ${shiftOpen===x.id?`<tr class="detail"><td colspan="7">${detail(x)}</td></tr>`:""}`).join("")||`<tr><td colspan="7" class="muted">No shifts yet. Sellers open one on the seller dashboard.</td></tr>`}</tbody>
     ${rows.length?`<tfoot><tr style="font-weight:800;border-top:2px solid var(--line)"><td colspan="2">Total (${plural(closed,"closed shift")})</td>
       ${(()=>{ const all=key=>{ const r={}; ["platform","gcash","cash"].forEach(k=>r[k]=rows.reduce((a,x)=>a+(x.v.final==null?0:x.v[key][k]),0)); return r; };
         const paid={}; ["platform","gcash","cash"].forEach(k=>paid[k]=rows.reduce((a,{x,v})=>a+(v.final==null?0:x.overview?.money[k]||0),0));
-        return `<td class="n" data-l="Sales">${peso(sum("sales"))}${srcLine(paid)}</td><td class="n" data-l="Pay out">${minus(sum("out"))}</td><td class="n" data-l="Fixed expenses">${minus(sum("fixed"))}${srcLine(all("fixedFrom"))}</td><td class="n" data-l="${SAVE_PCT}% savings">${minus(sum("save"))}${srcLine(all("from"))}</td>
+        return `<td class="n" data-l="Sales">${peso(sum("sales"))}${srcLine(paid)}</td><td class="n" data-l="Pay out">${minus(sum("out"))}</td><td class="n" data-l="Fixed expenses savings">${minus(sum("fixed"))}</td><td class="n" data-l="${SAVE_PCT}% savings">${minus(sum("save"))}</td>
       <td class="n" data-l="Market fund" style="color:var(--brand-deep)">${signed(sum("final"))}${srcLine(all("finalFrom"))}</td>`; })()}</tr></tfoot>`:""}</table></div></div>`;
 }
 // ---------- Accounts ----------
@@ -2546,7 +2546,7 @@ const fundOf=e=>e.fund==="savings"?"savings":"bills";
 function fundRows(){
   const t=v=>v?.toDate?.()?.toLocaleString("en-PH",{month:"short",day:"numeric",hour:"numeric",minute:"2-digit"})||"";
   const shifts=allShifts.filter(x=>x.closedAt&&sinceStart(x)).map(x=>{ const v=shiftMoney({...x,summary:liveSummary(x),overview:shiftOverview(x)});
-    return v.final==null?null:{kind:"shift",at:x.closedAt.toMillis(),date:ymd(businessDate(x.closedAt.toDate())),label:`Shift ${t(x.openedAt)} – ${t(x.closedAt)}`,bills:v.fixed,savings:v.save,from:v.from,fixedFrom:v.fixedFrom}; }).filter(Boolean);
+    return v.final==null?null:{kind:"shift",at:x.closedAt.toMillis(),date:ymd(businessDate(x.closedAt.toDate())),label:`Shift ${t(x.openedAt)} – ${t(x.closedAt)}`,bills:v.fixed,savings:v.save}; }).filter(Boolean);
   const spent=ledger.filter(e=>e.type==="expense"&&e.fund!=="record"&&e.date>=SAVREC_FROM).map(e=>({kind:"expense",id:e.id,at:new Date(e.date+"T12:00").getTime()+(e.createdAt?.toMillis?.()||0)%43200000,date:e.date,
     label:`${e.category||"Expense"}${e.note?" · "+e.note:""}`,old:!e.fund,[fundOf(e)]:-e.amount}));
   return [...shifts,...spent].sort((a,b)=>b.at-a.at);
@@ -2554,21 +2554,18 @@ function fundRows(){
 function renderFunds(){
   watchShiftOrders();
   const rows=fundRows(), sum=(k,l=rows)=>l.reduce((a,r)=>a+(r[k]||0),0);
-  const inSum=(k,sign)=>rows.reduce((a,r)=>a+((r[k]||0)*sign>0?r[k]:0),0);
   const bal=n=>n<0?"− "+peso(-n):peso(n);
   $("#view").innerHTML=`${ledgerErr?`<div class="flag" style="margin-top:12px">${esc(ledgerErr)}</div>`:""}
   <div class="card fundbar" style="margin-top:12px">
     <div><b>${bal(sum("bills")+sum("savings"))}</b><span>Money left</span></div>
-    <div><b>${bal(sum("bills"))}</b><span>Fixed expenses</span><small>set aside ${peso(inSum("bills",1))} · spent ${peso(-inSum("bills",-1))}</small>
-      <small>${(()=>{ const f=k=>rows.reduce((a,r)=>a+(r.fixedFrom?.[k]||0),0); return `from Foodpanda ${peso(f("platform"))} · GCash ${peso(f("gcash"))} · cash ${signed(f("cash"))}`; })()}</small></div>
-    <div><b>${bal(sum("savings"))}</b><span>${SAVE_PCT}% savings</span><small>set aside ${peso(inSum("savings",1))} · spent ${peso(-inSum("savings",-1))}</small>
-      <small>${(()=>{ const f=k=>rows.reduce((a,r)=>a+(r.from?.[k]||0),0); return `from Foodpanda ${peso(f("platform"))} · GCash ${peso(f("gcash"))} · cash ${peso(f("cash"))}`; })()}</small></div>
+    <div><b>${bal(sum("bills"))}</b><span>Fixed expenses savings</span></div>
+    <div><b>${bal(sum("savings"))}</b><span>${SAVE_PCT}% savings</span></div>
     <button class="btn small${fundOpen?" ghost":""}" type="button" data-fund-add aria-expanded="${fundOpen}">${fundOpen?"Close":"+ Add expense"}</button>
   </div>
   ${fundOpen?`<form class="card" id="fundExp" novalidate style="margin-top:8px;display:grid;gap:10px;max-width:620px">
     <h2 style="color:var(--brand-deep);font-size:1.2rem">Add expense</h2>
     <div class="btnrow" style="align-items:end">
-      <label class="f">Take from<select id="fx-fund" style="width:auto"><option value="bills">Fixed expenses</option><option value="savings">${SAVE_PCT}% savings</option></select></label>
+      <label class="f">Take from<select id="fx-fund" style="width:auto"><option value="bills">Fixed expenses savings</option><option value="savings">${SAVE_PCT}% savings</option></select></label>
       <label class="f">Category<select id="fx-cat" style="width:auto">${EXPENSE_TYPES.map(c=>`<option>${c}</option>`).join("")}</select></label>
       <label class="f">Date<input type="date" id="fx-date" value="${todayStr()}" min="${SAVREC_FROM}" max="${todayStr()}" style="width:auto"></label></div>
     <div class="btnrow" style="align-items:end">
