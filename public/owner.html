@@ -2528,7 +2528,7 @@ function shiftsCard(){
     ${shiftsErr?`<div class="flag">${esc(shiftsErr)}</div>`:""}
     <div class="tablewrap"><table class="orders shiftlist acct"><thead><tr><th>Opened</th><th>Closed</th><th class="n">Sales</th><th class="n">Pay out</th><th class="n">Fixed expenses savings</th><th class="n">${SAVE_PCT}% savings</th><th class="n">Market fund</th></tr></thead>
     <tbody>${items.map(({x,v,ex})=>ex?exRow(ex):`<tr class="row" data-shopen="${esc(x.id)}"><td data-l="Opened">${t(x.openedAt)}</td><td data-l="Closed">${x.closedAt?t(x.closedAt):`<span class="pill go">Open now</span>`}</td>
-      <td class="n" data-l="Sales">${v.sales==null?"—":peso(v.sales)+srcLine(x.overview?.money)}</td><td class="n" data-l="Pay out">${minus(v.out)}</td><td class="n" data-l="Fixed expenses savings">${v.fixed==null?"—":minus(v.fixed)}</td><td class="n" data-l="${SAVE_PCT}% savings">${v.save==null?"—":minus(v.save)}</td>
+      <td class="n" data-l="Sales">${v.sales==null?"—":peso(v.sales)+srcLine(x.overview?.money)}</td><td class="n" data-l="Pay out">${minus(v.out)}</td><td class="n" data-l="Fixed expenses savings">${v.fixed==null?"—":minus(v.fixed)+srcLine(v.fixedFrom)}</td><td class="n" data-l="${SAVE_PCT}% savings">${v.save==null?"—":minus(v.save)+srcLine(v.from)}</td>
       <td class="n" data-l="Market fund"><b>${v.final==null?"—":signed(v.final)}</b>${v.final==null?"":srcLine(v.finalFrom)}</td></tr>
       ${shiftOpen===x.id?`<tr class="detail"><td colspan="7">${detail(x)}</td></tr>`:""}`).join("")||`<tr><td colspan="7" class="muted">No shifts yet. Sellers open one on the seller dashboard.</td></tr>`}</tbody>
     ${rows.length?`<tfoot><tr style="font-weight:800;border-top:2px solid var(--line)"><td colspan="4">Total (${plural(closed,"closed shift")})</td>
