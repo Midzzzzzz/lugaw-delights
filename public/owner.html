@@ -2531,11 +2531,9 @@ function shiftsCard(){
       <td class="n" data-l="Sales">${v.sales==null?"—":peso(v.sales)+srcLine(x.overview?.money)}</td><td class="n" data-l="Pay out">${minus(v.out)}</td><td class="n" data-l="Fixed expenses savings">${v.fixed==null?"—":minus(v.fixed)}</td><td class="n" data-l="${SAVE_PCT}% savings">${v.save==null?"—":minus(v.save)}</td>
       <td class="n" data-l="Market fund"><b>${v.final==null?"—":signed(v.final)}</b>${v.final==null?"":srcLine(v.finalFrom)}</td></tr>
       ${shiftOpen===x.id?`<tr class="detail"><td colspan="7">${detail(x)}</td></tr>`:""}`).join("")||`<tr><td colspan="7" class="muted">No shifts yet. Sellers open one on the seller dashboard.</td></tr>`}</tbody>
-    ${rows.length?`<tfoot><tr style="font-weight:800;border-top:2px solid var(--line)"><td colspan="2">Total (${plural(closed,"closed shift")})</td>
+    ${rows.length?`<tfoot><tr style="font-weight:800;border-top:2px solid var(--line)"><td colspan="4">Total (${plural(closed,"closed shift")})</td>
       ${(()=>{ const all=key=>{ const r={}; ["platform","gcash","cash"].forEach(k=>r[k]=rows.reduce((a,x)=>a+(x.v.final==null?0:x.v[key][k]),0)); return r; };
-        const paid={}; ["platform","gcash","cash"].forEach(k=>paid[k]=rows.reduce((a,{x,v})=>a+(v.final==null?0:x.overview?.money[k]||0),0));
-        return `<td class="n" data-l="Sales">${peso(sum("sales"))}${srcLine(paid)}</td><td class="n" data-l="Pay out">${minus(sum("out"))}</td><td class="n" data-l="Fixed expenses savings">${minus(sum("fixed"))}${srcLine(all("fixedFrom"))}</td><td class="n" data-l="${SAVE_PCT}% savings">${minus(sum("save"))}${srcLine(all("from"))}</td>
-      <td class="n" data-l="Market fund" style="color:var(--brand-deep)">${signed(sum("final"))}${srcLine(all("finalFrom"))}</td>`; })()}</tr></tfoot>`:""}</table></div></div>`;
+        return `<td class="n" data-l="Fixed expenses savings">${minus(sum("fixed"))}${srcLine(all("fixedFrom"))}</td><td class="n" data-l="${SAVE_PCT}% savings">${minus(sum("save"))}${srcLine(all("from"))}</td><td class="n"></td>`; })()}</tr></tfoot>`:""}</table></div></div>`;
 }
 // ---------- Accounts ----------
 // Two funds filled by every closed shift (see shiftMoney): its fixed expenses and its 25% savings.
