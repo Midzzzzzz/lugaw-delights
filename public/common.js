@@ -709,8 +709,6 @@ const pesoUp = n => Math.ceil(n - 1e-6);
 // this. When sales are low they take far more, and that's covered by selling more, not by the price of a dish.
 export const COST_SHARE_MAX = 30;
 export const shareInPrice = pct => pct == null ? COST_SHARE_MAX : Math.min(pct, COST_SHARE_MAX);
-// The sales a day where costs (a day) are down to that share
-export const salesNeeded = costs => pesoUp(costs * 100 / COST_SHARE_MAX);
 // The price where the earning is pct% of the price (the cost is the rest)
 export const priceFor = (cost, pct) => pesoUp(cost * 100 / (100 - pct));
 // The price to list on Foodpanda: what's left after its commission is the price, plus the box if it needs one
