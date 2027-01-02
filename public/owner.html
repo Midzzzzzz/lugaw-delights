@@ -2071,7 +2071,7 @@ function costShareCard(st,h){
 function renderCosting(){
   // nothing is shown (or saved) before the saved costing has loaded, so it can't be replaced by an empty one
   if(!costLoaded){ $("#view").innerHTML=`<section class="card" style="margin-top:12px">${costErr?`<div class="flag">${esc(costErr)}</div>`:`<p class="muted">Loading the costing…</p>`}</section>`; return; }
-  const st=costState(), secs=savedMenu(), c=secs[Math.min(costCat,secs.length-1)]||null, m=st.profit, h=costShare(), ready=!h.loading, u=h.used, all=ready?u+m:null;
+  const st=costState(), secs=savedMenu(), c=secs[Math.min(costCat,secs.length-1)]||null, m=st.profit, h=costShare(), ready=!h.loading, u=h.used, all=ready?u+m:null, real=h.ok?h.pct:u; // real: their share at today's sales; u: the share the prices use
   loadCostSales();
   const unitOpts=u=>[...new Set([...UNITS,u||"pcs"])].map(x=>`<option${x===(u||"pcs")?" selected":""}>${esc(x)}</option>`).join("");
   $("#view").innerHTML=`<section class="card" style="margin-top:12px">
@@ -2092,16 +2092,17 @@ function renderCosting(){
   <section class="card" style="margin-top:12px">
     <div class="toolbar" style="justify-content:space-between"><h2 style="color:var(--brand-deep)">Menu costing</h2>
       <div class="btnrow" style="align-items:center;font-weight:700">Profit wanted <input type="number" inputmode="numeric" min="1" max="60" step="1" data-cmargin value="${m}" aria-label="Profit wanted, percent of the price" style="width:70px"> % of the price</div></div>
-    <p class="muted" style="margin:4px 0 8px;font-size:.85rem">Tap an item and add what one serving uses. <b>Price for ${m}%</b>: pays for the food and its share of rent, staff and gas, and leaves ${m}% as profit. The ₱${SHOP.boxFee} takeout box isn't in it: it's added to the order by itself. <b>Foodpanda</b>: the price to list there, so that after its ${FOODPANDA_FEE}% commission you still get the price for ${m}%${c?.box?` and ₱${SHOP.boxFee} for the box`:""}.</p>
+    <p class="muted" style="margin:4px 0 8px;font-size:.85rem">Tap an item and add what one serving uses. <b>Price for ${m}%</b>: pays for the food and its share of rent, staff and gas, and leaves ${m}% as profit.${h.high?` <b>Profit now</b> is at your average sales today (${peso(Math.round(h.sales))} a day).`:""} The ₱${SHOP.boxFee} takeout box isn't in it: it's added to the order by itself. <b>Foodpanda</b>: the price to list there, so that after its ${FOODPANDA_FEE}% commission you still get the price for ${m}%${c?.box?` and ₱${SHOP.boxFee} for the box`:""}.</p>
     <div class="cats2">${secs.map((x,i)=>`<button class="chip ${x===c?"on":""}" type="button" data-cact="cat" data-i="${i}">${esc(x.name)}</button>`).join("")}</div>
-    ${c?`<div class="tablewrap" style="margin-top:8px"><table class="orders"><thead><tr><th>Item</th><th class="n">Food cost</th><th class="n">Price now</th><th class="n">Rent, staff, gas${ready?` (${Math.round(u)}%)`:""}</th><th class="n">${h.high?`Profit at ${peso(Math.round(h.need))} sales a day`:"Profit now"}</th><th class="n">Price for ${m}%</th><th class="n">Foodpanda price</th></tr></thead><tbody>
-    ${(c.items||[]).map(it=>{ const cost=itemCost(st,it.id), used=(st.uses[it.id]||[]).length, miss=noPrice(st,it.id), has=used&&!miss.length, share=ready?it.price*u/100:0, fits=has&&ready, earn=it.price-cost-share, pct=it.price>0?Math.round(earn/it.price*100):0, open=costOpen===it.id;
+    ${c?`<div class="tablewrap" style="margin-top:8px"><table class="orders"><thead><tr><th>Item</th><th class="n">Food cost</th><th class="n">Price now</th><th class="n">Rent, staff, gas${ready?` (${Math.round(real)}%)`:""}</th><th class="n">Profit now</th>${h.high?`<th class="n" style="white-space:normal;min-width:120px">Profit if you sell ${peso(Math.round(h.need))} a day</th>`:""}<th class="n">Price for ${m}%</th><th class="n">Foodpanda price</th></tr></thead><tbody>
+    ${(c.items||[]).map(it=>{ const cost=itemCost(st,it.id), used=(st.uses[it.id]||[]).length, miss=noPrice(st,it.id), has=used&&!miss.length, share=ready?it.price*real/100:0, fits=has&&ready, open=costOpen===it.id;
+      const profit=n=>{ const pct=it.price>0?Math.round(n/it.price*100):0; return fits?`<span style="color:${pct>=m?"var(--ok)":"var(--brand-deep)"};font-weight:700">${n<0?"− ":""}${centavo(Math.abs(n))} (${pct}%)</span>`:"—"; };
       return `<tr data-cact="open" data-id="${esc(it.id)}" style="cursor:pointer"><td><b>${esc(it.name)}</b>${used?"":` <span class="muted" style="font-size:.8rem">· tap to add</span>`}${miss.length?`<div style="font-size:.8rem;font-weight:700;color:var(--brand-deep)">No price yet: ${esc([...new Set(miss)].join(", "))}</div>`:""}</td>
         <td class="n">${has?centavo(cost):"—"}</td><td class="n">${peso(it.price)}</td><td class="n">${ready?centavo(share):"—"}</td>
-        <td class="n">${has&&ready?`<span style="color:${pct>=m?"var(--ok)":"var(--brand-deep)"};font-weight:700">${earn<0?"− ":""}${centavo(Math.abs(earn))} (${pct}%)</span>`:"—"}</td>
+        <td class="n">${profit(it.price-cost-share)}</td>${h.high?`<td class="n">${profit(it.price-cost-it.price*u/100)}</td>`:""}
         <td class="n">${fits?`<b>${peso(priceFor(cost,all))}</b>`:"—"}</td>
         <td class="n">${fits?`<b>${peso(foodpandaPrice(priceFor(cost,all),c.box))}</b>`:"—"}</td></tr>
-      ${open?`<tr><td colspan="7" style="background:var(--sunk,#f6f2ea)">
+      ${open?`<tr><td colspan="${h.high?8:7}" style="background:var(--sunk,#f6f2ea)">
         ${(st.uses[it.id]||[]).map((u,ui)=>{ const g=st.ings.find(x=>x.id===u.g); return `<div class="btnrow" style="align-items:center;margin:4px 0">
           <select data-cuse="${esc(it.id)}" data-ui="${ui}" data-f="g" aria-label="Ingredient" style="width:auto">${g?"":`<option value="${esc(u.g)}" selected>Removed ingredient</option>`}${st.ings.map(x=>`<option value="${esc(x.id)}"${x.id===u.g?" selected":""}>${esc(x.name||"Unnamed")}</option>`).join("")}</select>
           <input type="number" inputmode="decimal" min="0" step="any" data-cuse="${esc(it.id)}" data-ui="${ui}" data-f="q" value="${esc(u.q)}" aria-label="Amount one serving uses" style="width:90px">
