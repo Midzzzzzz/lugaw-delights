@@ -28,7 +28,6 @@ section.cat h2 small{font-family:var(--body);font-size:.8rem;color:var(--muted);
 .phview img{max-width:100%;max-height:70vh;border-radius:16px}
 .item.sold .name,.item.sold .price{opacity:.55}
 .soldtag{font-weight:800;color:var(--brand-deep);font-size:.9rem;white-space:nowrap}
-#best .item.best .name::after{display:none}
 .item.best .name::after{content:"Best seller";margin-left:8px;font-size:.68rem;letter-spacing:.06em;text-transform:uppercase;background:var(--yolk);color:#3a1a22;padding:1px 7px;border-radius:99px;vertical-align:2px}
 .step{display:inline-flex;align-items:center;border:2px solid var(--brand);border-radius:99px;overflow:hidden}
 .step button{border:0;background:transparent;color:var(--brand);width:34px;height:32px;font-size:1.2rem;font-weight:800;cursor:pointer}
@@ -168,13 +167,10 @@ function preNote(items, when){
   return `<div class="flag" style="margin:0"><b>Pre-order:</b> ${esc(pre.map(it=>ITEMS[it.id]?.name||it.name).join(", "))} ${pre.length===1?"is":"are"} made to order and ${pre.length===1?"takes":"take"} ${PRE_WHEN} to prepare.
     ${(when.mode||mode())==="Pickup"?`Ready for pickup at the shop on <b>${esc(preorderWhen(when))}</b>.`:`We'll deliver ${pre.length===1?"it":"them"} on <b>${esc(preorderWhen(when))}</b>.`}</div>`;
 }
-// Best sellers first: every item the owner marked "best seller", repeated from its own category
-const BEST=MENU.flatMap(c=>c.items.map(([id])=>id)).filter(id=>ITEMS[id]?.best);
-const SECTIONS=BEST.length?[{id:"best",name:"Best sellers",note:"Our customers' favourites",items:BEST.map(id=>[id])},...MENU]:MENU;
-$("#cats").innerHTML = SECTIONS.map((c,i)=>`<a href="#${c.id}" class="${i?"":"on"}">${esc(c.name.replace(" Series",""))}</a>`).join("");
-$("#menu").innerHTML = SECTIONS.map(c => `
+$("#cats").innerHTML = MENU.map((c,i)=>`<a href="#${c.id}" class="${i?"":"on"}">${esc(c.name.replace(" Series",""))}</a>`).join("");
+$("#menu").innerHTML = MENU.map(c => `
   <section class="cat" id="${c.id}"><h2>${esc(c.name)}${c.note?`<small>${esc(c.note)}</small>`:""}</h2>
-  ${c.id!=="best"&&c.items.some(([id])=>ITEMS[id]?.pre)?`<p class="flag" style="margin:0 0 8px">Pre-order: these are made to order and delivered on the day you pick (${PRE_WHEN} ahead at the earliest). Order them separately from the regular menu.</p>`:""}
+  ${c.items.some(([id])=>ITEMS[id]?.pre)?`<p class="flag" style="margin:0 0 8px">Pre-order: these are made to order and delivered on the day you pick (${PRE_WHEN} ahead at the earliest). Order them separately from the regular menu.</p>`:""}
   ${c.items.map(([id])=>{const it=ITEMS[id];return `
     <div class="item${it.best?" best":""}" data-item="${id}"><img class="ph" data-ph="${id}" alt="${esc(it.name)}" hidden><div class="meta"><div class="name">${esc(it.name.replace("Add-on: ",""))}</div>
     ${it.inc?`<div class="inc">${esc(it.inc)}</div>`:""}${it.pre?`<div class="inc" style="color:var(--brand-deep);font-weight:700">Pre-order · delivered ${PRE_WHEN} later</div>`:""}<div class="price">${peso(it.price)}</div></div>
@@ -189,7 +185,7 @@ function stockProblem(extra){
   const n=servingsLeft(id,stockLeftNow,true);
   return n?`Sorry, we only have ${n} ${ITEMS[id].name} left.`:`Sorry, ${ITEMS[id].name} is sold out right now.`;
 }
-function renderCtl(id){ document.querySelectorAll(`.ctl[data-id="${id}"]`).forEach(el=>renderCtlIn(el,id)); } // a best seller shows twice
+function renderCtl(id){ document.querySelectorAll(`.ctl[data-id="${id}"]`).forEach(el=>renderCtlIn(el,id)); }
 function renderCtlIn(el,id){
   const q=cart[id]||0;
   if(removed.has(id)){ el.closest(".item").classList.add("sold"); el.innerHTML=`<span class="soldtag">Not available</span>`; return; }
