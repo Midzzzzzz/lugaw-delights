@@ -211,7 +211,7 @@ $("#create").onclick=async()=>{ lerr();
 
 function start(){
   subs.push(onSnapshot(doc(db,"savingsSplit","offset"), s=>{ splitOffset=s.exists()?s.data():null; if(tab==="savings") render(); }, ()=>{}));
-  subs.push(onSnapshot(doc(db,"bizCosts","main"), s=>{ bizCosts=s.exists()?s.data():null; costsLoaded=true; scheduleAutoSave(); publishShiftMoney(); if(tab==="profit"||tab==="savings") render(); }, ()=>{ costsLoaded=true; }));
+  subs.push(onSnapshot(doc(db,"bizCosts","main"), s=>{ bizCosts=s.exists()?s.data():null; costsLoaded=true; scheduleAutoSave(); publishShiftMoney(); if(["profit","savings","costing"].includes(tab)) render(); }, ()=>{ costsLoaded=true; }));
   subs.push(onSnapshot(doc(db,"shiftMoney","main"), s=>{ shiftMoneyDoc=s.exists()?s.data():{}; publishShiftMoney(); }, ()=>{}));
   subs.push(onSnapshot(query(collection(db,"staffPays"),where("applied","==",false)), s=>{ staffPays=s.docs.map(d=>({id:d.id,...d.data()})); if(tab==="attendance") render(); }, ()=>{}));
   // Staff attendance: the staff list and the duties of the last year (pay is per duty)
@@ -2013,12 +2013,13 @@ async function saveMenu(b){
 // ---------- Costing ----------
 // What one serving of a menu item costs: the owner lists the ingredients with what was bought and
 // the price paid (e.g. 30 pcs egg for ₱250 = ₱8.33 a piece), then what one serving uses. The cost,
-// the earning at today's price and the price for the earning wanted (margin: % of the price) show
+// its share of the rent, staff pay and gas, the profit at today's price and the price for the profit wanted
+// (profit: % of the price, after all of that; margin is the earlier setting, before those costs) show
 // for every item. Saved in costing/main (owner only): { ings: [{ id, name, unit, qty, price }],
-// uses: { itemId: { ingId: amount } }, margin }.
+// uses: { itemId: { ingId: amount } }, margin, profit }.
 let costLoaded=false, costErr="", costDoc=null, costDraft=null, costDirty=false, costMsg="", costCat=0, costOpen=null;
 function costState(){
-  if(!costDraft){ const d=costDoc||{}; costDraft={ings:clone(d.ings||[]),uses:Object.fromEntries(Object.entries(d.uses||{}).map(([k,v])=>[k,Object.entries(v).map(([g,q])=>({g,q}))])),margin:d.margin||50}; costDirty=false; }
+  if(!costDraft){ const d=costDoc||{}; costDraft={ings:clone(d.ings||[]),uses:Object.fromEntries(Object.entries(d.uses||{}).map(([k,v])=>[k,Object.entries(v).map(([g,q])=>({g,q}))])),margin:d.margin||50,profit:d.profit||20}; costDirty=false; }
   return costDraft;
 }
 const perUnit=g=>g&&g.qty>0&&g.price>=0?g.price/g.qty:0;
@@ -2026,14 +2027,54 @@ const centavo=n=>"₱"+(Math.round(n*100)/100).toLocaleString("en-PH",{minimumFr
 function itemCost(st,id){ return (st.uses[id]||[]).reduce((t,u)=>t+(Number(u.q)||0)*perUnit(st.ings.find(g=>g.id===u.g)),0); }
 // Ingredients of an item with no price (or how much was bought) yet: its cost can't be worked out
 const noPrice=(st,id)=>(st.uses[id]||[]).map(u=>st.ings.find(g=>g.id===u.g)).filter(g=>!g||!(g.qty>0)||!(g.price>0)).map(g=>g?.name||"Removed ingredient");
+// Rent, staff pay and gas as a % of sales: the fixed expenses (Shop settings) and the staff's duties
+// (Attendance) a day, against the average sales a day. From the last 30 full days, or since the first sale.
+let costSales=null, costSalesErr="", costSalesAt=0;
+async function loadCostSales(){
+  if(Date.now()-costSalesAt<600000) return; costSalesAt=Date.now();
+  const b=new Date(todayStr()+"T00:00"), a=addDays(b,-30);
+  try{
+    const [o,p]=await Promise.all([
+      getDocs(query(collection(db,"orders"),where("createdAt",">=",Timestamp.fromDate(a)),where("createdAt","<",Timestamp.fromDate(b)))),
+      getDocs(query(collection(db,"orders"),where("preorder","==",true),where("deliverOn",">=",ymdOf(addDays(a,-1))),where("deliverOn","<=",ymdOf(b))))]);
+    const at=x=>saleAt(x)?.toMillis?.()??null;
+    const list=[...o.docs.map(d=>d.data()).filter(x=>!x.preorder&&(isDone(x)||(platformName(x)&&x.status!=="cancelled"))),
+      ...p.docs.map(d=>d.data()).filter(x=>isDone(x)&&at(x)!=null&&at(x)>=+a&&at(x)<+b)];
+    const first=list.reduce((t,x)=>Math.min(t,at(x)??Infinity),Infinity);
+    const from=first===Infinity?+b:+new Date(ymd(new Date(first))+"T00:00");
+    costSales={from,to:+b,days:Math.round((+b-from)/86400000),total:salesBreakdown(list,0).total}; costSalesErr="";
+  }catch(x){ costSalesErr="Couldn't load the sales: "+friendlyError(x); costSalesAt=0; }
+  if(tab==="costing") render();
+}
+function costShare(){
+  const x=costSales; if(!x||!costsLoaded||!dutiesLoaded) return {loading:true};
+  const days=Math.max(1,x.days), pay=duties.filter(d=>{ const t=dms(d.inAt); return t!=null&&t>=x.from&&t<x.to; }).reduce((t,d)=>t+(d.rate||0),0)/days;
+  const fixed=fixedDay(), sales=x.total/days, ok=x.days>=3&&sales>0&&fixed>0;
+  return {ok,days:x.days,pay,fixed,sales,pct:ok?(fixed+pay)/sales*100:null};
+}
+const isGas=n=>/\b(gas|gasul|lpg)\b/i.test(String(n||""));
+function costShareCard(st,h){
+  const head=`<section class="card" style="margin-top:12px"><h2 style="color:var(--brand-deep)">Rent, staff and gas</h2>`;
+  if(h.loading) return head+(costSalesErr?`<div class="flag">${esc(costSalesErr)}</div>`:`<p class="muted" style="margin:4px 0 0">Loading your sales…</p>`)+`</section>`;
+  const ln=(l,v,b)=>`<div${b?' class="grand"':""}><span>${l}</span><span>${v}</span></div>`, d=n=>peso(Math.round(n)), fx=fixedList(), flag=t=>`<div class="flag" style="margin-top:8px">${t}</div>`;
+  const gasFx=fx.some(f=>isGas(f.name)), gasIng=st.ings.some(g=>isGas(g.name)&&Number(g.price)>0);
+  return head+`<p class="muted" style="margin:4px 0 8px;font-size:.85rem">Worked out by itself, a day: the fixed expenses (<b>Shop settings</b>), staff pay (<b>Attendance</b>) and your average sales${h.days?` of the last ${plural(h.days,"day")}`:""}.</p>
+    <div class="totals" style="max-width:420px">${fx.map(f=>ln(esc(f.name||"Expense"),d(fixedPerDay(f)))).join("")}${ln("Staff pay",d(h.pay))}${ln("Costs a day",d(h.fixed+h.pay),true)}${ln("Average sales a day",d(h.sales))}
+      ${h.ok?ln("Share of every sale",h.pct.toFixed(1)+"%",true):""}</div>
+    ${!fx.length?flag(`No fixed expenses set yet, so prices can't be worked out. <button class="btn small" type="button" data-goto="settings">Set fixed expenses</button>`):!h.ok?flag("At least 3 full days of sales are needed to work out the prices."):""}
+    ${gasFx&&gasIng?flag("Gas is in the fixed expenses and in the ingredient prices, so it's counted twice. Remove it from the ingredients."):""}
+    ${fx.length&&!gasFx&&!gasIng?flag("Gas isn't in the fixed expenses, so it isn't in the prices. Add it in Shop settings."):""}
+    ${h.ok&&!h.pay?flag("No staff duties in Attendance for these days, so staff pay isn't in the prices."):""}</section>`;
+}
 function renderCosting(){
   // nothing is shown (or saved) before the saved costing has loaded, so it can't be replaced by an empty one
   if(!costLoaded){ $("#view").innerHTML=`<section class="card" style="margin-top:12px">${costErr?`<div class="flag">${esc(costErr)}</div>`:`<p class="muted">Loading the costing…</p>`}</section>`; return; }
-  const st=costState(), secs=savedMenu(), c=secs[Math.min(costCat,secs.length-1)]||null, m=st.margin;
+  const st=costState(), secs=savedMenu(), c=secs[Math.min(costCat,secs.length-1)]||null, m=st.profit, h=costShare(), all=h.ok?h.pct+m:null;
+  loadCostSales();
   const unitOpts=u=>[...new Set([...UNITS,u||"pcs"])].map(x=>`<option${x===(u||"pcs")?" selected":""}>${esc(x)}</option>`).join("");
   $("#view").innerHTML=`<section class="card" style="margin-top:12px">
     <h2 style="color:var(--brand-deep)">Ingredient prices</h2>
-    <p class="muted" style="margin:4px 0 8px;font-size:.85rem">What you buy and what you pay, e.g. <b>30 pcs</b> egg for <b>₱250</b>. Include oil, gas and cups too, but not the takeout box.</p>
+    <p class="muted" style="margin:4px 0 8px;font-size:.85rem">What you buy and what you pay, e.g. <b>30 pcs</b> egg for <b>₱250</b>. Include oil and cups too, but not gas (it's in the fixed expenses) or the takeout box.</p>
     <div class="tablewrap"><table class="inv"><thead><tr><th>Ingredient</th><th class="n">Bought</th><th>Unit</th><th class="n">Price paid (₱)</th><th class="n">Per unit</th><th></th></tr></thead><tbody>
     ${st.ings.map((g,i)=>`<tr><td><input data-cing="${i}" data-f="name" value="${esc(g.name)}" maxlength="60" placeholder="e.g. Egg" aria-label="Ingredient" style="width:100%;text-align:left"></td>
       <td class="n"><input type="number" inputmode="decimal" min="0" step="any" data-cing="${i}" data-f="qty" value="${esc(g.qty??"")}" aria-label="How much was bought" style="width:90px"></td>
@@ -2045,26 +2086,27 @@ function renderCosting(){
     <div class="btnrow" style="margin-top:8px"><button class="btn ghost small" type="button" data-cact="ingadd">+ Add ingredient</button>
       ${!st.ings.length&&ingList().length?`<button class="btn ghost small" type="button" data-cact="ingcopy">Start with the Inventory list</button>`:""}</div>
   </section>
+  ${costShareCard(st,h)}
   <section class="card" style="margin-top:12px">
     <div class="toolbar" style="justify-content:space-between"><h2 style="color:var(--brand-deep)">Menu costing</h2>
-      <label class="f" style="flex-direction:row;align-items:center;gap:6px">Earning<input type="number" inputmode="numeric" min="1" max="90" step="1" data-cmargin value="${m}" aria-label="Earning in percent of the price" style="width:70px">% of the price</label></div>
-    <p class="muted" style="margin:4px 0 8px;font-size:.85rem">Tap an item and add what one serving uses. <b>Price for ${m}%</b>: the cost is ${100-m}% of it, the earning ${m}%. The ₱${SHOP.boxFee} takeout box isn't in it: it's added to the order by itself. <b>Foodpanda</b>: the price to list there, so that after its ${FOODPANDA_FEE}% commission you still get the price for ${m}%${c?.box?` and ₱${SHOP.boxFee} for the box`:""}.</p>
+      <div class="btnrow" style="align-items:center;font-weight:700">Profit wanted <input type="number" inputmode="numeric" min="1" max="60" step="1" data-cmargin value="${m}" aria-label="Profit wanted, percent of the price" style="width:70px"> % of the price</div></div>
+    <p class="muted" style="margin:4px 0 8px;font-size:.85rem">Tap an item and add what one serving uses. <b>Price for ${m}%</b>: pays for the food and its share of rent, staff and gas, and leaves ${m}% as profit. The ₱${SHOP.boxFee} takeout box isn't in it: it's added to the order by itself. <b>Foodpanda</b>: the price to list there, so that after its ${FOODPANDA_FEE}% commission you still get the price for ${m}%${c?.box?` and ₱${SHOP.boxFee} for the box`:""}.</p>
     <div class="cats2">${secs.map((x,i)=>`<button class="chip ${x===c?"on":""}" type="button" data-cact="cat" data-i="${i}">${esc(x.name)}</button>`).join("")}</div>
-    ${c?`<div class="tablewrap" style="margin-top:8px"><table class="orders"><thead><tr><th>Item</th><th class="n">Cost</th><th class="n">Price now</th><th class="n">Earning now</th><th class="n">Price for ${m}%</th><th class="n">Foodpanda price</th></tr></thead><tbody>
-    ${(c.items||[]).map(it=>{ const cost=itemCost(st,it.id), used=(st.uses[it.id]||[]).length, miss=noPrice(st,it.id), has=used&&!miss.length, earn=it.price-cost, pct=it.price>0?Math.round(earn/it.price*100):0, open=costOpen===it.id;
+    ${c?`<div class="tablewrap" style="margin-top:8px"><table class="orders"><thead><tr><th>Item</th><th class="n">Food cost</th><th class="n">Price now</th><th class="n">Rent, staff, gas</th><th class="n">Profit now</th><th class="n">Price for ${m}%</th><th class="n">Foodpanda price</th></tr></thead><tbody>
+    ${(c.items||[]).map(it=>{ const cost=itemCost(st,it.id), used=(st.uses[it.id]||[]).length, miss=noPrice(st,it.id), has=used&&!miss.length, share=h.ok?it.price*h.pct/100:0, fits=has&&h.ok&&all<95, earn=it.price-cost-share, pct=it.price>0?Math.round(earn/it.price*100):0, open=costOpen===it.id;
       return `<tr data-cact="open" data-id="${esc(it.id)}" style="cursor:pointer"><td><b>${esc(it.name)}</b>${used?"":` <span class="muted" style="font-size:.8rem">· tap to add</span>`}${miss.length?`<div style="font-size:.8rem;font-weight:700;color:var(--brand-deep)">No price yet: ${esc([...new Set(miss)].join(", "))}</div>`:""}</td>
-        <td class="n">${has?centavo(cost):"—"}</td><td class="n">${peso(it.price)}</td>
-        <td class="n">${has?`<span style="color:${pct>=m?"var(--ok)":"var(--brand-deep)"};font-weight:700">${earn<0?"− ":""}${centavo(Math.abs(earn))} (${pct}%)</span>`:"—"}</td>
-        <td class="n">${has?`<b>${peso(priceFor(cost,m))}</b>`:"—"}</td>
-        <td class="n">${has?`<b>${peso(foodpandaPrice(priceFor(cost,m),c.box))}</b>`:"—"}</td></tr>
-      ${open?`<tr><td colspan="6" style="background:var(--sunk,#f6f2ea)">
+        <td class="n">${has?centavo(cost):"—"}</td><td class="n">${peso(it.price)}</td><td class="n">${h.ok?centavo(share):"—"}</td>
+        <td class="n">${has&&h.ok?`<span style="color:${pct>=m?"var(--ok)":"var(--brand-deep)"};font-weight:700">${earn<0?"− ":""}${centavo(Math.abs(earn))} (${pct}%)</span>`:"—"}</td>
+        <td class="n">${fits?`<b>${peso(priceFor(cost,all))}</b>`:"—"}</td>
+        <td class="n">${fits?`<b>${peso(foodpandaPrice(priceFor(cost,all),c.box))}</b>`:"—"}</td></tr>
+      ${open?`<tr><td colspan="7" style="background:var(--sunk,#f6f2ea)">
         ${(st.uses[it.id]||[]).map((u,ui)=>{ const g=st.ings.find(x=>x.id===u.g); return `<div class="btnrow" style="align-items:center;margin:4px 0">
           <select data-cuse="${esc(it.id)}" data-ui="${ui}" data-f="g" aria-label="Ingredient" style="width:auto">${g?"":`<option value="${esc(u.g)}" selected>Removed ingredient</option>`}${st.ings.map(x=>`<option value="${esc(x.id)}"${x.id===u.g?" selected":""}>${esc(x.name||"Unnamed")}</option>`).join("")}</select>
           <input type="number" inputmode="decimal" min="0" step="any" data-cuse="${esc(it.id)}" data-ui="${ui}" data-f="q" value="${esc(u.q)}" aria-label="Amount one serving uses" style="width:90px">
           <span class="muted">${esc(g?.unit||"")}</span><span>= ${centavo((Number(u.q)||0)*perUnit(g))}</span>
           <button class="btn ghost small" type="button" data-cact="usedel" data-id="${esc(it.id)}" data-ui="${ui}" aria-label="Remove">✕</button></div>`; }).join("")||`<p class="muted" style="margin:4px 0">Nothing yet.</p>`}
         ${st.ings.length?`<button class="btn ghost small" type="button" data-cact="useadd" data-id="${esc(it.id)}">+ Add ingredient</button>`:`<p class="muted" style="margin:4px 0">Add the ingredient prices above first.</p>`}</td></tr>`:""}`; }).join("")}
-    </tbody></table></div>`:`<p class="empty">No menu yet.</p>`}
+    </tbody></table></div>${h.ok&&all>=95?`<div class="flag" style="margin-top:8px">Rent, staff and gas (${Math.round(h.pct)}% of sales) and ${m}% profit leave almost nothing for the food, so there's no price to suggest. Lower the profit wanted.</div>`:""}`:`<p class="empty">No menu yet.</p>`}
     <div class="msave"><span id="costMsg" class="muted" style="font-size:.88rem">${esc(costMsg||"Changes save by themselves.")}</span></div>
   </section>`;
 }
@@ -2079,8 +2121,8 @@ async function saveCosting(){
   // an ingredient with no name yet isn't saved (it stays on the screen until it has one)
   const ings=st.ings.filter(g=>String(g.name).trim()).map(g=>({id:g.id,name:String(g.name).trim().slice(0,60),unit:g.unit||"pcs",qty:Number(g.qty)||0,price:Number(g.price)||0}));
   const uses={}; Object.entries(st.uses).forEach(([k,l])=>{ const mp={}; l.forEach(u=>{ if(ings.some(g=>g.id===u.g) && Number(u.q)>0) mp[u.g]=(mp[u.g]||0)+Number(u.q); }); if(Object.keys(mp).length) uses[k]=mp; });
-  costSaving=saved(setDoc(doc(db,"costing","main"),{ings,uses,margin:st.margin,updatedAt:serverTimestamp()}));
-  try{ await costSaving; costDoc={ings,uses,margin:st.margin}; if(!costDirty) costStatus(st.ings.some(g=>!String(g.name).trim())?"Saved (an ingredient with no name isn't saved yet).":"All changes saved."); }
+  costSaving=saved(setDoc(doc(db,"costing","main"),{ings,uses,margin:st.margin,profit:st.profit,updatedAt:serverTimestamp()}));
+  try{ await costSaving; costDoc={ings,uses,margin:st.margin,profit:st.profit}; if(!costDirty) costStatus(st.ings.some(g=>!String(g.name).trim())?"Saved (an ingredient with no name isn't saved yet).":"All changes saved."); }
   catch(x){ costDirty=true; costStatus("Couldn't save: "+friendlyError(x)+". It tries again with your next change."); }
   finally{ costSaving=null; }
 }
@@ -2089,7 +2131,7 @@ document.addEventListener("visibilitychange",()=>{ if(document.hidden && costDir
 $("#view").addEventListener("input",e=>{ if(tab!=="costing") return; const el=e.target, st=costState();
   if(el.dataset.cing!=null){ const g=st.ings[+el.dataset.cing], f=el.dataset.f; g[f]=f==="name"||f==="unit"?el.value:(el.value===""?"":Math.max(0,Number(el.value))); costChanged(); }
   else if(el.dataset.cuse!=null && el.dataset.f==="q"){ st.uses[el.dataset.cuse][+el.dataset.ui].q=el.value===""?"":Math.max(0,Number(el.value)); costChanged(); }
-  else if(el.dataset.cmargin!=null){ const v=Math.floor(Number(el.value)); if(v>=1&&v<=90){ st.margin=v; costChanged(); } }
+  else if(el.dataset.cmargin!=null){ const v=Math.floor(Number(el.value)); if(v>=1&&v<=60){ st.profit=v; costChanged(); } }
 });
 // a select or a finished number redraws the costs
 $("#view").addEventListener("change",e=>{ if(tab!=="costing") return; const el=e.target, st=costState();

@@ -15,6 +15,9 @@ t("Foodpanda keeps 30%", FOODPANDA_FEE === 30);
 t("Foodpanda, 50 and a box: 86", foodpandaPrice(50, true) === 86);
 t("Foodpanda, 50 with no box (drinks): 72", foodpandaPrice(50, false) === 72);
 t("exact amounts don't round up: 70 is 100", foodpandaPrice(70, false) === 100);
+t("food 25, rent / staff / gas 30% of sales, profit 20%: 50", priceFor(25, 30 + 20) === 50);
+t("food 25, 30% and profit 25%: 56", priceFor(25, 30 + 25) === 56);
+t("a share with decimals: 25 at 32.5% + 20% is 53", priceFor(25, 32.5 + 20) === 53);
 let low = 0; for (let p = 1; p <= 2000; p++) for (const b of [0, 10]) { const l = foodpandaPrice(p, !!b); if (l * 70 < (p + b) * 100 || (l - 1) * 70 >= (p + b) * 100) low++; }
 t("after the commission the price and box are always covered, by the lowest whole peso", low === 0);
 console.log(`\n${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0);
