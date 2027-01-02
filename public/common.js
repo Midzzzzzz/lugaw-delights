@@ -701,6 +701,15 @@ export function proofsHTML(p) {
   return `<div style="display:flex;gap:10px;flex-wrap:wrap">${one("pickup")}${one("delivery")}</div>`;
 }
 
+// ---------- Menu costing prices (owner.html → Costing) ----------
+export const FOODPANDA_FEE = 30; // % of the listed price that Foodpanda keeps
+// Rounds up to whole pesos; the tiny amount taken off is the computer's own error in decimals
+const pesoUp = n => Math.ceil(n - 1e-6);
+// The price where the earning is pct% of the price (the cost is the rest)
+export const priceFor = (cost, pct) => pesoUp(cost * 100 / (100 - pct));
+// The price to list on Foodpanda: what's left after its commission is the price, plus the box if it needs one
+export const foodpandaPrice = (price, box) => pesoUp((price + (box ? SHOP.boxFee || 0 : 0)) * 100 / (100 - FOODPANDA_FEE));
+
 // Tapping a proof photo opens it full size in a new window
 if (typeof document !== "undefined") document.addEventListener("click", e => {
   const b = e.target.closest?.("[data-proof-full]"); if (!b) return;
